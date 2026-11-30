@@ -780,3 +780,81 @@
     max-height: 40vh;
     overflow-y: auto;
 }
+
+/* ── 설정 패널 섹션 ── */
+.dm-settings .dm-section {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 0;
+    border-top: 1px solid var(--SmartThemeBorderColor);
+}
+
+.dm-settings .dm-section-title {
+    font-weight: 700;
+    margin-bottom: 2px;
+}
+
+.dm-settings .dm-subtitle {
+    font-weight: 600;
+    margin-top: 8px;
+}
+
+.dm-setting-hint--flush {
+    margin-left: 0;
+}
+
+.dm-tab-visibility {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+}
+
+.dm-settings [data-dm-hidden="true"] {
+    display: none !important;
+}
+
+/* ── 사용법 ── */
+.dm-guide-body {
+    padding: 2px 4px 8px;
+    font-size: 0.92em;
+    line-height: 1.55;
+}
+
+.dm-guide-body p {
+    margin: 4px 0;
+}
+
+.dm-guide-body ul {
+    margin: 2px 0 6px;
+    padding-left: 18px;
+}
+
+.dm-guide-body li {
+    margin: 2px 0;
+}
+
+.dm-guide-title {
+    font-weight: 700;
+    margin-top: 10px;
+}
+
+.dm-guide-sub {
+    opacity: 0.75;
+}
+
+/* ── 버튼 빛: 무언가 프롬프트에 들어가고 있을 때 바깥쪽이 은은하게 하얗게 ── */
+.dm-compact--button[data-dm-lit="true"] > i,
+.dm-compact--button[data-dm-lit="true"] > svg {
+    filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.85)) drop-shadow(0 0 5px rgba(255, 255, 255, 0.45));
+}
+
+.dm-compact--button > i,
+.dm-compact--button > svg {
+    transition: filter 300ms ease;
+}
+
+/* 숨긴 탭은 팝업에서 안 보이게 */
+.dm-compact--scope-btn[data-dm-hidden="true"] {
+    display: none !important;
+}
