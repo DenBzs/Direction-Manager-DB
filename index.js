@@ -245,6 +245,7 @@ const defaultSettings = {
     chatOneShot: false,
     visibleTabs: { global: true, au: true, char: true, plot: true, chat: true },
     buttonIcon: DEFAULT_BUTTON_ICON,
+    wiScanTabs: { global: false, au: false, char: true, plot: true, chat: true },
     popupFontScale: 100,
     popupLineHeight: 1.25,
     dataEpoch: 0,
@@ -911,6 +912,11 @@ function normalizeSettings() {
     TAB_ORDER.forEach((tab) => {
         settings.visibleTabs[tab] = visible[tab] !== false;
     });
+    const wiScan = settings.wiScanTabs && typeof settings.wiScanTabs === "object" ? settings.wiScanTabs : {};
+    settings.wiScanTabs = {};
+    TAB_ORDER.forEach((tab) => {
+        settings.wiScanTabs[tab] = typeof wiScan[tab] === "boolean" ? wiScan[tab] : defaultSettings.wiScanTabs[tab];
+    });
     settings.buttonIcon = BUTTON_ICONS.some((icon) => icon.id === settings.buttonIcon) ? settings.buttonIcon : DEFAULT_BUTTON_ICON;
     settings.popupFontScale = clampNumber(settings.popupFontScale, POPUP_FONT_SCALE_RANGE, defaultSettings.popupFontScale);
     settings.popupLineHeight = clampNumber(settings.popupLineHeight, POPUP_LINE_HEIGHT_RANGE, defaultSettings.popupLineHeight);
@@ -1386,6 +1392,8 @@ function commitDirectionContentNow(placeholder) {
 
 function applyPlaceholderToSystem(placeholder) {
     // 확장이 꺼져 있으면 채팅방을 옮기거나 새로고침해도 {{direction}} 매크로를 다시 등록하지 않는다
+    updateWorldInfoScan();
+
     if (!getSettings().extensionEnabled) {
         removePlaceholderFromSystem(placeholder.key);
         updateButtonGlow(false);
@@ -1410,6 +1418,38 @@ function updateButtonGlow(lit) {
 
     if (lit) compactUIButton.attr("data-dm-lit", "true");
     else compactUIButton.removeAttr("data-dm-lit");
+}
+
+// ── 월드인포 키워드 발동 ──
+// 전개지시M은 월드인포 검사가 끝난 뒤에 프롬프트에 끼워 넣기 때문에, 그냥 두면 내용 속 키워드로는 월드인포가 켜지지 않는다.
+// 그래서 같은 내용을 "프롬프트에는 넣지 않고(NONE) 월드인포 검사에만 포함(scan)"되는 확장 프롬프트로 따로 등록한다.
+const WI_SCAN_KEY = `${extensionName}-wi-scan`;
+const EXTENSION_PROMPT_NONE = -1;
+
+function isWorldInfoScanTab(tab) {
+    return getSettings().wiScanTabs?.[tab] === true;
+}
+
+function updateWorldInfoScan() {
+    const context = getContext();
+    if (typeof context?.setExtensionPrompt !== "function") return;
+
+    let text = "";
+
+    if (getSettings().extensionEnabled) {
+        text = SCOPE_ORDER
+            .filter((scope) => isWorldInfoScanTab(scopeToTab(scope)))
+            .map((scope) => getInjectionPlaceholder(scope, "direction"))
+            .filter((value) => isValidEnabledContent(value))
+            .map((value) => value.content.trim())
+            .join("\n\n");
+    }
+
+    try {
+        context.setExtensionPrompt(WI_SCAN_KEY, text, EXTENSION_PROMPT_NONE, 0, Boolean(text));
+    } catch (error) {
+        console.warn(`${LOG_PREFIX} 월드인포 검사용 등록 실패:`, error);
+    }
 }
 
 function registerCustomPlaceholder(key, content) {
@@ -2797,6 +2837,9 @@ function updateExtensionMenuUI() {
     $("#direction_manager_enabled").prop("checked", settings.extensionEnabled);
     $("#direction_chat_oneshot").prop("checked", settings.chatOneShot);
     renderIconChoices();
+    TAB_ORDER.forEach((tab) => {
+        $(`#direction_wi_scan_${tab}`).prop("checked", isWorldInfoScanTab(tab));
+    });
     $("#direction_popup_font_scale").val(settings.popupFontScale);
     $("#direction_popup_font_scale_value").text(`${settings.popupFontScale}%`);
     $("#direction_popup_line_height").val(settings.popupLineHeight);
@@ -3017,6 +3060,13 @@ function setupExtensionMenuEventHandlers() {
         refreshPopupIfOpened();
     });
 
+    $(".dm-wi-scan input[data-wi-tab]").on("change", function () {
+        const settings = getSettings();
+        settings.wiScanTabs = { ...settings.wiScanTabs, [String($(this).attr("data-wi-tab"))]: $(this).is(":checked") };
+        updateWorldInfoScan();
+        saveAll();
+    });
+
     $("#direction_icon_choices").on("click", ".dm-icon-choice", function () {
         getSettings().buttonIcon = String($(this).attr("data-icon"));
         applyButtonIcon();
@@ -3213,6 +3263,9 @@ function clearScopeContent(scope) {
 }
 
 function handleGenerationStarted(type, _options, dryRun) {
+    // 월드인포 검사는 생성이 시작된 뒤에 돌아가므로, 직전에 한 번 더 최신 내용으로 맞춘다
+    updateWorldInfoScan();
+
     if (dryRun) return;
 
     currentGenerationType = type || "normal";

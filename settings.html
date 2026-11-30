@@ -21,6 +21,8 @@
                 </ul>
                 <p class="dm-guide-sub">규칙·AU는 프리셋을 모든 채팅방이 함께 쓰고, 나머지는 채팅방마다 따로 저장돼요.</p>
 
+                <p class="dm-guide-sub">캐릭터·줄거리·채팅 탭에 쓴 월드인포 키워드도 발동해요. 탭별로 아래 ⚙️ 기본 설정에서 바꿀 수 있어요.</p>
+
                 <div class="dm-guide-title">꾹 누르기</div>
                 <ul>
                     <li>팝업 <b>제목</b> 꾹 → 실제로 들어갈 <b>프롬프트 미리보기</b> (섹션별 토큰 수 포함)</li>
@@ -66,6 +68,16 @@
                 <label class="checkbox_label" for="direction_tab_visible_chat"><input type="checkbox" id="direction_tab_visible_chat" class="checkbox" data-tab="chat"><span>🗨️ 채팅</span></label>
             </div>
             <small class="dm-setting-hint dm-setting-hint--flush">끈 탭은 팝업에서 사라지고 프롬프트에도 들어가지 않아요. 써 둔 내용은 지워지지 않아서, 다시 켜면 그대로 돌아와요.</small>
+
+            <div class="dm-subtitle">월드인포 키워드 발동</div>
+            <div class="dm-tab-visibility dm-wi-scan">
+                <label class="checkbox_label" for="direction_wi_scan_global" data-tab="global"><input type="checkbox" id="direction_wi_scan_global" class="checkbox" data-wi-tab="global"><span>📜 규칙</span></label>
+                <label class="checkbox_label" for="direction_wi_scan_au" data-tab="au"><input type="checkbox" id="direction_wi_scan_au" class="checkbox" data-wi-tab="au"><span>🌐 AU</span></label>
+                <label class="checkbox_label" for="direction_wi_scan_char" data-tab="char"><input type="checkbox" id="direction_wi_scan_char" class="checkbox" data-wi-tab="char"><span>🎭 캐릭터</span></label>
+                <label class="checkbox_label" for="direction_wi_scan_plot" data-tab="plot"><input type="checkbox" id="direction_wi_scan_plot" class="checkbox" data-wi-tab="plot"><span>📖 줄거리</span></label>
+                <label class="checkbox_label" for="direction_wi_scan_chat" data-tab="chat"><input type="checkbox" id="direction_wi_scan_chat" class="checkbox" data-wi-tab="chat"><span>🗨️ 채팅</span></label>
+            </div>
+            <small class="dm-setting-hint dm-setting-hint--flush">체크한 탭에 쓴 내용 속 키워드로도 월드인포가 켜져요. 규칙·AU는 금지 단어 목록 같은 게 엉뚱한 항목을 켜지 않도록 기본으로 꺼 뒀어요.</small>
 
             <div class="dm-subtitle">버튼 아이콘</div>
             <div class="dm-icon-choices" id="direction_icon_choices"></div>
