@@ -1,32 +1,84 @@
-<div class="inline-drawer">
+<div class="inline-drawer dm-settings">
     <div class="inline-drawer-toggle inline-drawer-header">
         <b>🪄전개지시M</b>
         <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
     </div>
     <div class="inline-drawer-content">
-        <div class="flex-container flexnowrap">
+
+        <!-- 📖 사용법 -->
+        <details class="dm-data-details dm-guide">
+            <summary>📖 사용법</summary>
+            <div class="dm-guide-body">
+                <p>입력창 옆 <i class="fa-solid fa-wand-magic-sparkles"></i> 버튼을 누르면 팝업이 열려요. 무언가 프롬프트에 들어가고 있을 때는 버튼이 은은하게 빛나요.</p>
+
+                <div class="dm-guide-title">탭마다 쓰는 곳</div>
+                <ul>
+                    <li><b>📜 규칙</b>: 계속 지킬 규칙 (언어, 글자 수, 금지 단어 등)</li>
+                    <li><b>🌐 AU</b>: 세계관 설정. 여러 개를 켜면 하나의 세계로 합쳐져요</li>
+                    <li><b>🎭 캐릭터</b>: 지금 상황·감정 메모. 본문에 직접 드러내지 않고 배경으로만 써요</li>
+                    <li><b>📖 줄거리</b>: 위쪽은 <b>큰 줄거리</b>(전체 방향·결말), 아래쪽은 <b>작은 줄거리</b>(앞으로 몇 챗 분량의 사건, 한 번에 한 장면씩)</li>
+                    <li><b>🗨️ 채팅</b>: 다음 챗에 바로 반영할 지시</li>
+                </ul>
+                <p class="dm-guide-sub">규칙·AU는 프리셋을 모든 채팅방이 함께 쓰고, 나머지는 채팅방마다 따로 저장돼요.</p>
+
+                <div class="dm-guide-title">꾹 누르기</div>
+                <ul>
+                    <li>팝업 <b>제목</b> 꾹 → 실제로 들어갈 <b>프롬프트 미리보기</b> (섹션별 토큰 수 포함)</li>
+                    <li><b>🗨️ 채팅 탭</b> 꾹 → <b>✨user 전송 모드</b>. 팝업에서 쓴 글이 채팅 입력칸으로 들어가요. 다시 꾹 누르면 돌아와요</li>
+                </ul>
+
+                <div class="dm-guide-title">팝업 버튼</div>
+                <ul>
+                    <li><b>맨 위 체크</b>: 이 탭 켜기/끄기. 꺼진 탭은 프롬프트에 들어가지 않아요</li>
+                    <li><b>← →</b>: 이전 내용 다시 보기 (최대 5개). 지운 내용도 여기서 되살려요</li>
+                    <li><i class="fa-solid fa-eraser"></i>: 내용 지우기</li>
+                </ul>
+
+                <div class="dm-guide-title">프리셋 (규칙·AU 탭)</div>
+                <ul>
+                    <li><b>🟢</b>: 켜기/끄기. 켜진 프리셋은 목록 순서대로 전부 들어가요</li>
+                    <li><b>★</b>: 새 채팅방에서 처음부터 켜져 있을 프리셋</li>
+                    <li><b>💾</b>에 불이 켜지면 고친 내용이 아직 프리셋에 저장되지 않은 거예요</li>
+                    <li><b>↕ 순서 편집</b>: 순서 바꾸기·삭제</li>
+                </ul>
+            </div>
+        </details>
+
+        <!-- ⚙️ 기본 설정 -->
+        <div class="dm-section">
+            <div class="dm-section-title">⚙️ 기본 설정</div>
             <label class="checkbox_label" for="direction_manager_enabled">
                 <input type="checkbox" id="direction_manager_enabled" class="checkbox">
                 <span>🪄전개지시M 활성화</span>
             </label>
-        </div>
-        <div class="flex-container flexnowrap">
             <label class="checkbox_label" for="direction_chat_oneshot" title="응답을 받으면 채팅 칸을 자동으로 비워요 (휴지통 버튼을 대신 눌러 줌). 지운 내용은 ←로 되살릴 수 있어요.">
                 <input type="checkbox" id="direction_chat_oneshot" class="checkbox">
                 <span>🗨️ 채팅 칸 1회용 (응답 받으면 자동으로 비우기)</span>
             </label>
+            <small class="dm-setting-hint">휴지통 버튼을 대신 눌러 줘요. 지운 내용은 팝업의 ←로 되살릴 수 있어요.</small>
+
+            <div class="dm-subtitle">보이는 탭</div>
+            <div class="dm-tab-visibility">
+                <label class="checkbox_label" for="direction_tab_visible_global"><input type="checkbox" id="direction_tab_visible_global" class="checkbox" data-tab="global"><span>📜 규칙</span></label>
+                <label class="checkbox_label" for="direction_tab_visible_au"><input type="checkbox" id="direction_tab_visible_au" class="checkbox" data-tab="au"><span>🌐 AU</span></label>
+                <label class="checkbox_label" for="direction_tab_visible_char"><input type="checkbox" id="direction_tab_visible_char" class="checkbox" data-tab="char"><span>🎭 캐릭터</span></label>
+                <label class="checkbox_label" for="direction_tab_visible_plot"><input type="checkbox" id="direction_tab_visible_plot" class="checkbox" data-tab="plot"><span>📖 줄거리</span></label>
+                <label class="checkbox_label" for="direction_tab_visible_chat"><input type="checkbox" id="direction_tab_visible_chat" class="checkbox" data-tab="chat"><span>🗨️ 채팅</span></label>
+            </div>
+            <small class="dm-setting-hint dm-setting-hint--flush">끈 탭은 팝업에서 사라지고 프롬프트에도 들어가지 않아요. 써 둔 내용은 지워지지 않아서, 다시 켜면 그대로 돌아와요.</small>
         </div>
-        <small class="dm-setting-hint">휴지통 버튼을 대신 눌러 줘요. 지운 내용은 팝업의 ←로 되살릴 수 있어요.</small>
-        <br>
-        <div class="">
-            <div><label class="flex1">Direction 프롬프트 (범위별로 따로 저장됩니다)</label></div>
+
+        <!-- ✏️ 프롬프트 -->
+        <div class="dm-section">
+            <div class="dm-section-title">✏️ 탭별 프롬프트</div>
+            <small class="dm-setting-hint dm-setting-hint--flush">탭 내용이 <code>{{direction}}</code> 자리에 들어가요. 고친 뒤 저장을 눌러야 반영돼요.</small>
             <div class="dm-prompt-tabs">
-                <button type="button" class="menu_button dm-prompt-tab-btn" data-scope="global">규칙</button>
-                <button type="button" class="menu_button dm-prompt-tab-btn" data-scope="au">AU</button>
-                <button type="button" class="menu_button dm-prompt-tab-btn" data-scope="char">캐릭터</button>
-                <button type="button" class="menu_button dm-prompt-tab-btn" data-scope="plotMain">큰줄거리</button>
-                <button type="button" class="menu_button dm-prompt-tab-btn" data-scope="plotNext">작은줄거리</button>
-                <button type="button" class="menu_button dm-prompt-tab-btn" data-scope="chat">채팅</button>
+                <button type="button" class="menu_button dm-prompt-tab-btn" data-scope="global" data-tab="global">규칙</button>
+                <button type="button" class="menu_button dm-prompt-tab-btn" data-scope="au" data-tab="au">AU</button>
+                <button type="button" class="menu_button dm-prompt-tab-btn" data-scope="char" data-tab="char">캐릭터</button>
+                <button type="button" class="menu_button dm-prompt-tab-btn" data-scope="plotMain" data-tab="plot">큰줄거리</button>
+                <button type="button" class="menu_button dm-prompt-tab-btn" data-scope="plotNext" data-tab="plot">작은줄거리</button>
+                <button type="button" class="menu_button dm-prompt-tab-btn" data-scope="chat" data-tab="chat">채팅</button>
             </div>
             <textarea id="direction_prompt_text" class="text_pole textarea_compact" rows="8" placeholder="Direction 프롬프트를 입력하세요..."></textarea>
             <div class="dm-prompt-actions">
@@ -40,34 +92,38 @@
                 </button>
             </div>
         </div>
-        <br>
+
+        <!-- 📐 Depth -->
         <details class="dm-data-details dm-depth-details">
             <summary>📐 삽입 위치 (Depth)</summary>
-            <div class="flex-container flexnowrap dm-data-row">
+            <small class="dm-setting-hint dm-setting-hint--flush">숫자가 작을수록 최신 메시지에 가깝게 들어가 더 강하게 작용해요. 0 = 맨 끝.</small>
+            <div class="flex-container flexnowrap dm-data-row" data-tab="global">
                 <label for="direction_prompt_depth_global" class="flex1">규칙</label>
                 <input id="direction_prompt_depth_global" class="text_pole widthUnset" type="number" min="0" max="100" value="0" title="0: Chat History 끝에 삽입, >0: 끝에서부터 N번째 위치에 삽입">
             </div>
-            <div class="flex-container flexnowrap dm-data-row">
+            <div class="flex-container flexnowrap dm-data-row" data-tab="au">
                 <label for="direction_prompt_depth_au" class="flex1">AU</label>
                 <input id="direction_prompt_depth_au" class="text_pole widthUnset" type="number" min="0" max="100" value="2" title="0: Chat History 끝에 삽입, >0: 끝에서부터 N번째 위치에 삽입">
             </div>
-            <div class="flex-container flexnowrap dm-data-row">
+            <div class="flex-container flexnowrap dm-data-row" data-tab="char">
                 <label for="direction_prompt_depth_char" class="flex1">캐릭터</label>
                 <input id="direction_prompt_depth_char" class="text_pole widthUnset" type="number" min="0" max="100" value="2" title="0: Chat History 끝에 삽입, >0: 끝에서부터 N번째 위치에 삽입">
             </div>
-            <div class="flex-container flexnowrap dm-data-row">
+            <div class="flex-container flexnowrap dm-data-row" data-tab="plot">
                 <label for="direction_prompt_depth_plotMain" class="flex1">큰 줄거리</label>
                 <input id="direction_prompt_depth_plotMain" class="text_pole widthUnset" type="number" min="0" max="100" value="4" title="0: Chat History 끝에 삽입, >0: 끝에서부터 N번째 위치에 삽입">
             </div>
-            <div class="flex-container flexnowrap dm-data-row">
+            <div class="flex-container flexnowrap dm-data-row" data-tab="plot">
                 <label for="direction_prompt_depth_plotNext" class="flex1">작은 줄거리</label>
                 <input id="direction_prompt_depth_plotNext" class="text_pole widthUnset" type="number" min="0" max="100" value="3" title="0: Chat History 끝에 삽입, >0: 끝에서부터 N번째 위치에 삽입">
             </div>
-            <div class="flex-container flexnowrap dm-data-row">
+            <div class="flex-container flexnowrap dm-data-row" data-tab="chat">
                 <label for="direction_prompt_depth_chat" class="flex1">채팅</label>
                 <input id="direction_prompt_depth_chat" class="text_pole widthUnset" type="number" min="0" max="100" value="1" title="0: Chat History 끝에 삽입, >0: 끝에서부터 N번째 위치에 삽입">
             </div>
         </details>
+
+        <!-- 🧹 데이터 -->
         <details class="dm-data-details">
             <summary>🧹 초기화 · 데이터 삭제</summary>
             <div class="flex-container flexnowrap dm-data-row">

@@ -154,6 +154,20 @@ function scopeToTab(scope) {
     return TAB_ORDER.find((tab) => TAB_SCOPES[tab].includes(scope)) || "chat";
 }
 
+// 설정에서 숨긴 탭은 팝업에 안 보이고 프롬프트에도 들어가지 않는다. 내용은 그대로 남는다.
+function isTabVisible(tab) {
+    return getSettings().visibleTabs?.[tab] !== false;
+}
+
+function isScopeVisible(scope) {
+    return isTabVisible(scopeToTab(scope));
+}
+
+function firstVisibleScope() {
+    const tab = TAB_ORDER.find((item) => isTabVisible(item)) || "chat";
+    return tab === "plot" ? lastPlotScope : TAB_SCOPES[tab][0];
+}
+
 function getTabScopes(scope) {
     return TAB_SCOPES[scopeToTab(scope)];
 }
@@ -195,6 +209,7 @@ const defaultSettings = {
     lastScope: "chat",
     userSendMode: false,
     chatOneShot: false,
+    visibleTabs: { global: true, au: true, char: true, plot: true, chat: true },
     dataEpoch: 0,
     _migratedV2: false,
     _migratedV3: false,
@@ -854,6 +869,14 @@ function normalizeSettings() {
     settings.lastScope = SCOPE_ORDER.includes(settings.lastScope) ? settings.lastScope : "chat";
     settings.userSendMode = Boolean(settings.userSendMode);
     settings.chatOneShot = Boolean(settings.chatOneShot);
+    const visible = settings.visibleTabs && typeof settings.visibleTabs === "object" ? settings.visibleTabs : {};
+    settings.visibleTabs = {};
+    TAB_ORDER.forEach((tab) => {
+        settings.visibleTabs[tab] = visible[tab] !== false;
+    });
+    if (!TAB_ORDER.some((tab) => settings.visibleTabs[tab])) {
+        settings.visibleTabs.chat = true;
+    }
     settings.dataEpoch = Number.isInteger(settings.dataEpoch) && settings.dataEpoch > 0 ? settings.dataEpoch : 0;
     settings._migratedV2 = Boolean(settings._migratedV2);
     settings._migratedV3 = Boolean(settings._migratedV3);
@@ -1286,6 +1309,8 @@ function isValidEnabledContent(value) {
 }
 
 function getInjectionPlaceholder(scope, placeholderKey) {
+    if (!isScopeVisible(scope)) return null;
+
     const value = getScopedPlaceholder(scope, placeholderKey);
 
     if (!value || !isPresetScope(scope)) return value;
@@ -1323,10 +1348,12 @@ function applyPlaceholderToSystem(placeholder) {
     // 확장이 꺼져 있으면 채팅방을 옮기거나 새로고침해도 {{direction}} 매크로를 다시 등록하지 않는다
     if (!getSettings().extensionEnabled) {
         removePlaceholderFromSystem(placeholder.key);
+        updateButtonGlow(false);
         return;
     }
 
     const combined = resolveCombinedContent(placeholder.key);
+    updateButtonGlow(combined.activeScopes.length > 0);
 
     if (combined.activeScopes.length === 0) {
         removePlaceholderFromSystem(placeholder.key);
@@ -1334,6 +1361,15 @@ function applyPlaceholderToSystem(placeholder) {
     }
 
     registerCustomPlaceholder(placeholder.key, combined.content);
+}
+
+// 무언가 프롬프트에 들어가고 있으면 입력줄 버튼이 은은하게 빛난다
+// (classList 대신 data 속성: 서드파티 UI 스크립트가 버튼 위치를 초기화하지 않게)
+function updateButtonGlow(lit) {
+    if (!compactUIButton) return;
+
+    if (lit) compactUIButton.attr("data-dm-lit", "true");
+    else compactUIButton.removeAttr("data-dm-lit");
 }
 
 function registerCustomPlaceholder(key, content) {
@@ -1412,24 +1448,25 @@ function setCurrentScopeState(placeholderKey, value) {
 }
 
 function ensureUsableCurrentScope() {
-    const availability = getScopeAvailability(currentScope);
+    if (!isScopeVisible(currentScope)) {
+        currentScope = firstVisibleScope();
+    }
 
-    if (availability.available) {
+    if (getScopeAvailability(currentScope).available) {
         return;
     }
 
-    const fallbackOrder = ["chat", "char", "global"];
+    const fallbackOrder = ["chat", "char", "plotNext", "global", "au"];
 
     for (const scope of fallbackOrder) {
-        const available = getScopeAvailability(scope);
-
-        if (available.available) {
+        if (isScopeVisible(scope) && getScopeAvailability(scope).available) {
             currentScope = scope;
             return;
         }
     }
 
-    currentScope = "global";
+    // 채팅이 없으면 보이는 탭 중 규칙/AU, 그것도 없으면 보이는 첫 탭(비활성 상태로 표시)
+    currentScope = ["global", "au"].find((scope) => isScopeVisible(scope)) || firstVisibleScope();
 }
 
 function refreshScopeButtons() {
@@ -1444,6 +1481,9 @@ function refreshScopeButtons() {
         btn.prop("disabled", !availability.available);
         btn.attr("title", getScopeButtonTitle(firstScope));
         btn.toggleClass("dm-compact--scope-btn--active", tab === activeTab);
+
+        if (isTabVisible(tab)) btn.removeAttr("data-dm-hidden");
+        else btn.attr("data-dm-hidden", "true");
     });
 }
 
@@ -1908,6 +1948,8 @@ function toggleUserSendMode() {
 
 // 탭 전환 (탭 버튼 짧게 누르기)
 function switchToTab(nextTab) {
+    if (!isTabVisible(nextTab)) return;
+
     const nextScope = nextTab === "plot" ? lastPlotScope : TAB_SCOPES[nextTab][0];
     const availability = getScopeAvailability(nextScope);
 
@@ -2542,7 +2584,7 @@ function addCompactUIButton() {
 
     const buttonHtml = `
         <div class="dm-compact--button menu_button" title="🪄전개지시M 빠른 편집">
-            <i class="fa-solid fa-feather"></i>
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
         </div>
     `;
 
@@ -2558,6 +2600,7 @@ function addCompactUIButton() {
     }
 
     compactUIButton.on("click", showCompactUIPopup);
+    applyAllPlaceholders();
 }
 
 async function initializeExtensionMenu() {
@@ -2601,6 +2644,19 @@ function updateExtensionMenuUI() {
 
     $("#direction_manager_enabled").prop("checked", settings.extensionEnabled);
     $("#direction_chat_oneshot").prop("checked", settings.chatOneShot);
+
+    TAB_ORDER.forEach((tab) => {
+        const visible = isTabVisible(tab);
+        $(`#direction_tab_visible_${tab}`).prop("checked", visible);
+        $(`.dm-settings [data-tab="${tab}"]`).not("input").each(function () {
+            if (visible) $(this).removeAttr("data-dm-hidden");
+            else $(this).attr("data-dm-hidden", "true");
+        });
+    });
+
+    if (!isScopeVisible(promptEditorScope)) {
+        promptEditorScope = SCOPE_ORDER.find((scope) => isScopeVisible(scope)) || "chat";
+    }
 
     $(".dm-prompt-tab-btn")
         .removeClass("dm-prompt-tab-btn--active")
@@ -2784,6 +2840,24 @@ function setupExtensionMenuEventHandlers() {
         }
 
         saveAll();
+    });
+
+    $(".dm-tab-visibility input[data-tab]").on("change", function () {
+        const tab = String($(this).data("tab"));
+        const checked = $(this).is(":checked");
+        const settings = getSettings();
+
+        if (!checked && TAB_ORDER.filter((item) => item !== tab && isTabVisible(item)).length === 0) {
+            $(this).prop("checked", true);
+            toastr.warning("탭은 최소 하나는 보여야 해요.");
+            return;
+        }
+
+        settings.visibleTabs = { ...settings.visibleTabs, [tab]: checked };
+        applyAllPlaceholders();
+        saveAll();
+        updateExtensionMenuUI();
+        refreshPopupIfOpened();
     });
 
     $("#direction_chat_oneshot").on("change", function () {
