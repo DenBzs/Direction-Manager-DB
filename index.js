@@ -2925,10 +2925,12 @@ function buildInjections() {
 }
 
 // ── 채팅 칸 1회용 모드 ──
-// 채팅 칸 내용이 한 번 응답에 쓰이면, 다음 "새" 생성(보내기)이 시작될 때 비운다.
-// 스와이프·재생성·이어쓰기는 같은 턴이라 그대로 둔다. 지운 내용은 ←로 되살릴 수 있다.
+// 응답을 받으면 휴지통 버튼을 대신 눌러 준다: 그 응답에 쓰인 채팅 칸 내용을 바로 비운다.
+// 지운 내용은 스와이프·재생성 때도 들어가지 않고, 필요하면 ←로 되살린다.
 const ONE_SHOT_CONSUMING_TYPES = new Set(["normal", "swipe", "regenerate", "continue"]);
 let currentGenerationType = "normal";
+// 지금 생성 중인 응답에 들어간 채팅 칸 내용 { md: 그 채팅의 chat_metadata, content }
+let pendingOneShot = null;
 
 function clearScopeContent(scope) {
     const scoped = ensureScopedSettings(scope);
@@ -2948,25 +2950,10 @@ function handleGenerationStarted(type, _options, dryRun) {
 
     currentGenerationType = type || "normal";
 
-    if (currentGenerationType !== "normal") return;
-
-    const meta = getChatMeta(false);
-    if (!meta || typeof meta.chatUsed !== "string") return;
-
-    const used = meta.chatUsed;
-    delete meta.chatUsed;
-    metaDirty = true;
-
-    const state = getScopedPlaceholder("chat", "direction");
-
-    // 쓰인 뒤에 직접 고쳤다면 새 지시로 보고 남긴다
-    if (getSettings().chatOneShot && state && state.content.trim() && state.content === used) {
-        clearScopeContent("chat");
-        applyAllPlaceholders();
-        refreshPopupIfOpened();
+    // 요약 등 백그라운드 생성은 응답이 아니므로 건드리지 않는다
+    if (ONE_SHOT_CONSUMING_TYPES.has(currentGenerationType)) {
+        pendingOneShot = null;
     }
-
-    saveAll();
 }
 
 function markChatDirectionUsed(injections) {
@@ -2974,12 +2961,31 @@ function markChatDirectionUsed(injections) {
     if (!injections.some((item) => item.scope === "chat")) return;
 
     const state = getScopedPlaceholder("chat", "direction");
-    const meta = state ? getChatMeta(true) : null;
+    const md = getChatMetadataObject();
 
-    if (meta && meta.chatUsed !== state.content) {
-        meta.chatUsed = state.content;
-        saveAll();
+    if (state && md) {
+        pendingOneShot = { md, content: state.content };
     }
+}
+
+function handleMessageReceived() {
+    const pending = pendingOneShot;
+    pendingOneShot = null;
+
+    if (!pending || !getSettings().chatOneShot) return;
+
+    // 그사이 채팅방을 옮겼으면 건드리지 않는다
+    if (getChatMetadataObject() !== pending.md) return;
+
+    const state = getScopedPlaceholder("chat", "direction");
+
+    // 생성 중에 직접 고쳤다면 새 지시로 보고 남긴다
+    if (!state || !state.content.trim() || state.content !== pending.content) return;
+
+    clearScopeContent("chat");
+    applyAllPlaceholders();
+    saveAll();
+    refreshPopupIfOpened();
 }
 
 function injectDirectionPrompt(eventData) {
@@ -3061,7 +3067,7 @@ async function showPromptPreview() {
 
     const notes = [];
     if (!settings.extensionEnabled) notes.push("⚠️ 확장이 꺼져 있어서 지금은 아무것도 들어가지 않아요.");
-    if (settings.chatOneShot) notes.push("🗨️ 채팅 칸은 1회용이에요. 응답에 쓰인 뒤 다음 턴에 비워져요.");
+    if (settings.chatOneShot) notes.push("🗨️ 채팅 칸은 1회용이에요. 응답을 받으면 바로 비워져요.");
 
     const sections = items.map((item, index) => `
         <div class="dm-preview--section">
@@ -3108,6 +3114,10 @@ jQuery(async () => {
 
     if (event_types.GENERATION_STARTED) {
         eventSource.on(event_types.GENERATION_STARTED, handleGenerationStarted);
+    }
+
+    if (event_types.MESSAGE_RECEIVED) {
+        eventSource.on(event_types.MESSAGE_RECEIVED, handleMessageReceived);
     }
 
     if (event_types.MESSAGE_SENT) {
