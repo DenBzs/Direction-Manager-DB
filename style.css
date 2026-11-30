@@ -50,6 +50,25 @@
     opacity: 1;
 }
 
+/* 키보드가 화면 위에 덮인 동안: 팝업만 키보드 위로 올린다 (크기는 그대로, 자리가 모자랄 때만 줄어듦) */
+.dm-compact--popup {
+    transform: translateY(calc(-1 * var(--dm-lift, 0px)));
+}
+
+.dm-compact--popup.dm-compact--kb {
+    max-height: var(--dm-room, none);
+    transition: opacity 200ms, scale 200ms, transform 200ms ease-out;
+}
+
+.dm-compact--popup.dm-compact--kb .dm-compact--content {
+    min-height: 0;
+}
+
+.dm-compact--popup.dm-compact--kb .dm-compact--textarea {
+    flex-shrink: 1;
+    min-height: 44px;
+}
+
 .dm-compact--header {
     display: flex;
     align-items: center;

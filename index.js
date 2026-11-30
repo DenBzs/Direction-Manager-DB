@@ -2021,6 +2021,90 @@ function handleMessageSent() {
     closeCompactUIPopup();
 }
 
+// ── 화면 키보드 (VirtualKeyboard API, 지원하는 브라우저에서만) ──
+// 보통은 키보드가 페이지 전체를 줄여서 화면이 덜컹거린다. 팝업 입력칸에 포커스가 있는 동안은
+// 키보드를 페이지 위에 덮이게 하고(overlaysContent), 팝업만 키보드 높이만큼 부드럽게 올린다.
+const virtualKeyboard = navigator.virtualKeyboard;
+let keyboardOwned = false;
+let keyboardRelease = 0;
+
+function isEditableElement(el) {
+    return el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type !== "range" && el.type !== "file");
+}
+
+function setKeyboardOverlay(on) {
+    if (!virtualKeyboard) return;
+
+    clearTimeout(keyboardRelease);
+    if (on === keyboardOwned) return;
+
+    keyboardOwned = on;
+
+    try {
+        virtualKeyboard.overlaysContent = on;
+    } catch (error) {
+        console.warn(`${LOG_PREFIX} 키보드 덮기 설정 실패:`, error);
+    }
+
+    if (!on) liftPopup(0);
+}
+
+// 키보드 높이가 바뀔 때만(이벤트) 한 번 계산한다. 움직임은 CSS transition이 맡는다.
+function liftPopup(keyboardHeight) {
+    if (!compactUIPopup) return;
+
+    const el = compactUIPopup[0];
+
+    if (!keyboardHeight) {
+        el.classList.remove("dm-compact--kb");
+        el.style.removeProperty("--dm-lift");
+        el.style.removeProperty("--dm-room");
+        return;
+    }
+
+    const anchorTop = el.parentElement.getBoundingClientRect().top;
+    const spaceBelow = window.innerHeight - anchorTop;
+    const lift = Math.max(0, Math.round(keyboardHeight - spaceBelow + 8));
+    const topBarBottom = document.getElementById("top-bar")?.getBoundingClientRect().bottom ?? 0;
+    const room = Math.max(120, Math.round(anchorTop - lift - topBarBottom - 8));
+
+    el.classList.add("dm-compact--kb");
+    el.style.setProperty("--dm-lift", `${lift}px`);
+    el.style.setProperty("--dm-room", `${room}px`);
+}
+
+function onKeyboardGeometry() {
+    if (!keyboardOwned) return;
+
+    const height = virtualKeyboard.boundingRect?.height ?? 0;
+    liftPopup(height);
+
+    if (height === 0 && !compactUIPopup?.[0].contains(document.activeElement)) {
+        setKeyboardOverlay(false);
+    }
+}
+
+function onPopupFieldFocus(e) {
+    if (virtualKeyboard && isEditableElement(e.target)) setKeyboardOverlay(true);
+}
+
+function onPopupFieldBlur(e) {
+    if (!keyboardOwned) return;
+
+    const next = e.relatedTarget;
+    if (next && compactUIPopup?.[0].contains(next)) return;
+    if (next && isEditableElement(next)) {
+        setKeyboardOverlay(false);
+        return;
+    }
+
+    // 키보드가 다 내려간 뒤에 페이지에 레이아웃을 돌려준다. 내려가는 중에 돌려주면 화면이 중간에 다시 줄어든다
+    clearTimeout(keyboardRelease);
+    keyboardRelease = setTimeout(() => setKeyboardOverlay(false), 700);
+}
+
+virtualKeyboard?.addEventListener("geometrychange", onKeyboardGeometry);
+
 function closeCompactUIPopup() {
     if (compactUIApplyDebounceTimer) {
         commitDirectionContentNow(getPopupCurrentPlaceholder());
@@ -2051,7 +2135,8 @@ function closeCompactUIPopup() {
     presetListOpen = false;
     presetReorderMode = false;
 
-    $(document).off("click.compactUI");
+    document.removeEventListener("click", handleOutsideClick, true);
+    setKeyboardOverlay(false);
     $(document).off("mouseup.dmResize touchend.dmResize");
 }
 
@@ -2360,6 +2445,9 @@ function setupCompactUIEventListeners() {
         refreshPresetControls();
     });
 
+    compactUIPopup[0].addEventListener("focusin", onPopupFieldFocus);
+    compactUIPopup[0].addEventListener("focusout", onPopupFieldBlur);
+
     compactUIPopup.on("focusin", ".dm-compact--textarea", function () {
         const fieldScope = $(this).attr("data-scope");
 
@@ -2581,25 +2669,23 @@ function setupCompactUIEventListeners() {
         if (selectedId) deletePresetById(selectedId);
     });
 
-    $(document).on("click.compactUI", (e) => {
-        if (isNativePopupOpen) {
-            return;
-        }
+    // 캡처 단계에서 듣는다: 다른 확장 버튼(예: 페르소나QL)이 클릭 전파를 멈춰도 바깥 클릭으로 알아채고 닫힌다
+    document.removeEventListener("click", handleOutsideClick, true);
+    document.addEventListener("click", handleOutsideClick, true);
+}
 
-        // 다시 그려져 사라진 요소를 누른 경우는 바깥 클릭이 아니다
-        if (!e.target.isConnected) {
-            return;
-        }
+function handleOutsideClick(e) {
+    if (!compactUIPopup || isNativePopupOpen) return;
 
-        // user 전송 모드에서는 하단 입력줄(보내기 버튼 등)을 눌러도 닫지 않는다. 전송되면 handleMessageSent가 닫는다
-        if (isUserView() && $(e.target).closest("#send_form").length) {
-            return;
-        }
+    // 다시 그려져 사라진 요소를 누른 경우는 바깥 클릭이 아니다
+    if (!e.target.isConnected) return;
 
-        if (!$(e.target).closest(".dm-compact--popup, .dm-compact--button").length) {
-            closeCompactUIPopup();
-        }
-    });
+    // user 전송 모드에서는 하단 입력줄(보내기 버튼 등)을 눌러도 닫지 않는다. 전송되면 handleMessageSent가 닫는다
+    if (isUserView() && $(e.target).closest("#send_form").length) return;
+
+    if (!$(e.target).closest(".dm-compact--popup, .dm-compact--button").length) {
+        closeCompactUIPopup();
+    }
 }
 
 function refreshPopupIfOpened() {
