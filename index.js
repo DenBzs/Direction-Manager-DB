@@ -155,6 +155,23 @@ function scopeToTab(scope) {
 }
 
 // 설정에서 숨긴 탭은 팝업에 안 보이고 프롬프트에도 들어가지 않는다. 내용은 그대로 남는다.
+// 팝업 입력칸 글씨 크기(%)·줄 간격
+const POPUP_FONT_SCALE_RANGE = [70, 160];
+const POPUP_LINE_HEIGHT_RANGE = [1, 2.4];
+
+function clampNumber(value, [min, max], fallback) {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.min(Math.max(number, min), max) : fallback;
+}
+
+function applyPopupTypography() {
+    if (!compactUIPopup) return;
+
+    const settings = getSettings();
+    compactUIPopup[0].style.setProperty("--dm-font-scale", String((settings.popupFontScale || 100) / 100));
+    compactUIPopup[0].style.setProperty("--dm-line-height", String(settings.popupLineHeight || 1.25));
+}
+
 function isTabVisible(tab) {
     return getSettings().visibleTabs?.[tab] !== false;
 }
@@ -210,6 +227,8 @@ const defaultSettings = {
     userSendMode: false,
     chatOneShot: false,
     visibleTabs: { global: true, au: true, char: true, plot: true, chat: true },
+    popupFontScale: 100,
+    popupLineHeight: 1.25,
     dataEpoch: 0,
     _migratedV2: false,
     _migratedV3: false,
@@ -874,6 +893,8 @@ function normalizeSettings() {
     TAB_ORDER.forEach((tab) => {
         settings.visibleTabs[tab] = visible[tab] !== false;
     });
+    settings.popupFontScale = clampNumber(settings.popupFontScale, POPUP_FONT_SCALE_RANGE, defaultSettings.popupFontScale);
+    settings.popupLineHeight = clampNumber(settings.popupLineHeight, POPUP_LINE_HEIGHT_RANGE, defaultSettings.popupLineHeight);
     if (!TAB_ORDER.some((tab) => settings.visibleTabs[tab])) {
         settings.visibleTabs.chat = true;
     }
@@ -2097,6 +2118,7 @@ function showCompactUIPopup() {
     }, 10);
 
     setupCompactUIEventListeners();
+    applyPopupTypography();
     syncPopupByCurrentState();
 
     cachedPresetRowHeight = measurePresetRowHeight();
@@ -2584,7 +2606,7 @@ function addCompactUIButton() {
 
     const buttonHtml = `
         <div class="dm-compact--button menu_button" title="🪄전개지시M 빠른 편집">
-            <i class="fa-solid fa-wand-magic-sparkles"></i>
+            <i class="fa-solid fa-wand-sparkles dm-compact--icon"></i>
         </div>
     `;
 
@@ -2644,6 +2666,10 @@ function updateExtensionMenuUI() {
 
     $("#direction_manager_enabled").prop("checked", settings.extensionEnabled);
     $("#direction_chat_oneshot").prop("checked", settings.chatOneShot);
+    $("#direction_popup_font_scale").val(settings.popupFontScale);
+    $("#direction_popup_font_scale_value").text(`${settings.popupFontScale}%`);
+    $("#direction_popup_line_height").val(settings.popupLineHeight);
+    $("#direction_popup_line_height_value").text(Number(settings.popupLineHeight).toFixed(2));
 
     TAB_ORDER.forEach((tab) => {
         const visible = isTabVisible(tab);
@@ -2860,6 +2886,31 @@ function setupExtensionMenuEventHandlers() {
         refreshPopupIfOpened();
     });
 
+    $("#direction_popup_font_scale").on("input", function () {
+        const settings = getSettings();
+        settings.popupFontScale = clampNumber($(this).val(), POPUP_FONT_SCALE_RANGE, defaultSettings.popupFontScale);
+        $("#direction_popup_font_scale_value").text(`${settings.popupFontScale}%`);
+        applyPopupTypography();
+        saveAll();
+    });
+
+    $("#direction_popup_line_height").on("input", function () {
+        const settings = getSettings();
+        settings.popupLineHeight = clampNumber($(this).val(), POPUP_LINE_HEIGHT_RANGE, defaultSettings.popupLineHeight);
+        $("#direction_popup_line_height_value").text(Number(settings.popupLineHeight).toFixed(2));
+        applyPopupTypography();
+        saveAll();
+    });
+
+    $("#direction_popup_text_reset").on("click", function () {
+        const settings = getSettings();
+        settings.popupFontScale = defaultSettings.popupFontScale;
+        settings.popupLineHeight = defaultSettings.popupLineHeight;
+        applyPopupTypography();
+        updateExtensionMenuUI();
+        saveAll();
+    });
+
     $("#direction_chat_oneshot").on("change", function () {
         getSettings().chatOneShot = $(this).is(":checked");
         saveAll();
@@ -3003,8 +3054,12 @@ function buildInjections() {
 // 지운 내용은 스와이프·재생성 때도 들어가지 않고, 필요하면 ←로 되살린다.
 const ONE_SHOT_CONSUMING_TYPES = new Set(["normal", "swipe", "regenerate", "continue"]);
 let currentGenerationType = "normal";
-// 지금 생성 중인 응답에 들어간 채팅 칸 내용 { md: 그 채팅의 chat_metadata, content }
+// 지금 생성 중인 응답에 들어간 채팅 칸 내용 { chatKey, content }
 let pendingOneShot = null;
+
+function oneShotLog(...args) {
+    console.info(`${LOG_PREFIX} [1회용]`, ...args);
+}
 
 function clearScopeContent(scope) {
     const scoped = ensureScopedSettings(scope);
@@ -3031,35 +3086,81 @@ function handleGenerationStarted(type, _options, dryRun) {
 }
 
 function markChatDirectionUsed(injections) {
-    if (!getSettings().chatOneShot || !ONE_SHOT_CONSUMING_TYPES.has(currentGenerationType)) return;
+    if (!getSettings().chatOneShot) return;
+
+    if (!ONE_SHOT_CONSUMING_TYPES.has(currentGenerationType)) {
+        oneShotLog(`생성 종류가 "${currentGenerationType}"라서 건너뜀`);
+        return;
+    }
+
     if (!injections.some((item) => item.scope === "chat")) return;
 
     const state = getScopedPlaceholder("chat", "direction");
-    const md = getChatMetadataObject();
+    const chatKey = getCurrentChatKey();
 
-    if (state && md) {
-        pendingOneShot = { md, content: state.content };
+    if (state && chatKey) {
+        pendingOneShot = { chatKey, content: state.content, before: replySignature() };
+        oneShotLog("이번 응답에 채팅 칸이 들어감. 응답이 끝나면 비울 예정");
     }
 }
 
-function handleMessageReceived() {
+// 마지막 메시지 상태. 생성이 끝났을 때 실제로 새 응답이 생겼는지 확인하는 데 쓴다
+function replySignature() {
+    const chat = getContext()?.chat;
+    const last = Array.isArray(chat) ? chat[chat.length - 1] : null;
+    if (!last) return "";
+    return `${chat.length}|${last.is_user ? "u" : "a"}|${last.swipe_id ?? 0}|${String(last.mes ?? "")}`;
+}
+
+function hasNewReply(before) {
+    const chat = getContext()?.chat;
+    const last = Array.isArray(chat) ? chat[chat.length - 1] : null;
+    return Boolean(last && !last.is_user && String(last.mes ?? "").trim() && replySignature() !== before);
+}
+
+// 응답이 끝나면 휴지통 버튼을 대신 누른다.
+// 보통은 MESSAGE_RECEIVED로 처리하고, 그걸 놓쳤을 때는 GENERATION_ENDED에서 새 응답이 실제로 생겼을 때만 처리한다.
+function consumeOneShot(source, requireNewReply = false) {
     const pending = pendingOneShot;
+    if (!pending) return;
+
+    if (requireNewReply && !hasNewReply(pending.before)) {
+        pendingOneShot = null;
+        oneShotLog("새 응답이 없어서(오류·중단) 남겨 둠");
+        return;
+    }
+
     pendingOneShot = null;
 
-    if (!pending || !getSettings().chatOneShot) return;
+    if (!getSettings().chatOneShot) return;
 
-    // 그사이 채팅방을 옮겼으면 건드리지 않는다
-    if (getChatMetadataObject() !== pending.md) return;
+    if (getCurrentChatKey() !== pending.chatKey) {
+        oneShotLog("채팅방이 바뀌어서 건너뜀");
+        return;
+    }
 
     const state = getScopedPlaceholder("chat", "direction");
 
-    // 생성 중에 직접 고쳤다면 새 지시로 보고 남긴다
-    if (!state || !state.content.trim() || state.content !== pending.content) return;
+    if (!state || !state.content.trim()) return;
+
+    if (state.content !== pending.content) {
+        oneShotLog("생성 중에 채팅 칸을 고쳐서 남겨 둠");
+        return;
+    }
 
     clearScopeContent("chat");
     applyAllPlaceholders();
     saveAll();
     refreshPopupIfOpened();
+    oneShotLog(`채팅 칸을 비움 (${source})`);
+}
+
+function handleMessageReceived() {
+    consumeOneShot("응답 받음");
+}
+
+function handleGenerationEnded() {
+    consumeOneShot("생성 끝남", true);
 }
 
 function injectDirectionPrompt(eventData) {
@@ -3192,6 +3293,10 @@ jQuery(async () => {
 
     if (event_types.MESSAGE_RECEIVED) {
         eventSource.on(event_types.MESSAGE_RECEIVED, handleMessageReceived);
+    }
+
+    if (event_types.GENERATION_ENDED) {
+        eventSource.on(event_types.GENERATION_ENDED, handleGenerationEnded);
     }
 
     if (event_types.MESSAGE_SENT) {
