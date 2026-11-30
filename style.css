@@ -25,6 +25,12 @@
     opacity: 1;
 }
 
+/* 팝업은 하단바(#form_sheld) 안에 붙어서 바로 위에 뜬다.
+   위치·높이를 JS로 계산하지 않으므로 키보드가 열리고 닫힐 때 하단바와 같은 순간에 같이 움직인다. */
+#form_sheld {
+    position: relative;
+}
+
 .dm-compact--popup {
     box-shadow: 1px 1px 4px var(--black50a);
     z-index: 30000;
@@ -33,14 +39,17 @@
     background-color: var(--secondaryBg, var(--SmartThemeBlurTintColor));
     border: 1px solid var(--SmartThemeBorderColor);
     position: absolute;
-    bottom: 100%;
-    right: 0;
-    width: 450px;
-    max-width: 90vw;
+    bottom: calc(100% + 8px);
+    left: 4px;
+    width: min(450px, calc(100% - 8px));
+    /* 화면 높이에 맞춘다. 키보드가 열리면 dvh가 줄어서 높이도 자동으로 줄어든다 (위치는 뒤집지 않음) */
+    height: min(384px, calc(100vh - var(--topBarBlockSize, 40px) - var(--bottomFormBlockSize, 50px) - 40px));
+    height: min(384px, calc(100dvh - var(--topBarBlockSize, 40px) - var(--bottomFormBlockSize, 50px) - 40px));
     display: flex;
     flex-direction: column;
-    transition: 200ms;
-    transform-origin: calc(100% - 0.5em) calc(100% + 0.5em);
+    white-space: normal;
+    transition: opacity 200ms, scale 200ms;
+    transform-origin: 0.5em calc(100% + 0.5em);
     scale: 1 0;
     opacity: 0;
 }
@@ -251,9 +260,10 @@
 }
 
 .dm-compact--textarea {
-    flex-shrink: 0;
+    flex: 1 1 auto;
     width: 100%;
-    min-height: 90px;
+    height: auto;
+    min-height: 0;
     padding: 8px;
     border: 1px solid var(--SmartThemeBorderColor);
     border-radius: 5px;
@@ -261,7 +271,7 @@
     color: var(--SmartThemeBodyColor);
     font-family: inherit;
     font-size: calc(var(--mainFontSize) * var(--dm-font-scale, 1));
-    resize: vertical;
+    resize: none;
     box-sizing: border-box;
     transition: background-color 0.2s ease, border-color 0.2s ease;
     line-height: var(--dm-line-height, 1.25);
@@ -316,9 +326,30 @@
     color: var(--SmartThemeQuoteColor);
 }
 
-.dm-compact--popup.dm-compact--plot-tab .dm-compact--textarea {
-    min-height: 44px;
-    resize: none;
+.dm-compact--popup.dm-compact--plot-tab .dm-compact--textarea-main {
+    flex: 2 1 0;
+}
+
+.dm-compact--popup.dm-compact--plot-tab .dm-compact--textarea-next {
+    flex: 3 1 0;
+}
+
+/* 프리셋 목록을 펼치면 남은 공간을 목록이 쓰고 입력칸은 잠시 숨긴다 */
+.dm-compact--popup.dm-compact--list-open .dm-compact--preset-anchor {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.dm-compact--popup.dm-compact--list-open .dm-compact--preset-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+}
+
+.dm-compact--popup.dm-compact--list-open .dm-compact--content {
+    display: none;
 }
 
 .dm-compact--popup.dm-compact--plot-tab .dm-compact--textarea.dm-compact--field-active {
@@ -326,10 +357,6 @@
 }
 
 @media (max-width: 950px) {
-    .dm-compact--popup {
-        width: 400px;
-    }
-
     .dm-compact--scope-row,
     .dm-compact--preset-row {
         gap: 4px;
@@ -337,10 +364,6 @@
 }
 
 @media (max-width: 480px) {
-    .dm-compact--popup {
-        width: 340px;
-    }
-
     .dm-compact--header {
         padding: 4px 6px;
         gap: 4px;

@@ -210,10 +210,6 @@ function scopeHidesPresets(scope) {
     return !isPresetScope(scope);
 }
 
-function usesFreeSize(scope) {
-    return scope === "chat" || scope === "char";
-}
-
 const HISTORY_TOTAL_MAX = 5;
 const HISTORY_MIN_CHARS = 1;
 const HISTORY_MAX = HISTORY_TOTAL_MAX - 1;
@@ -261,101 +257,12 @@ const defaultSettings = {
 };
 
 let currentScope = "chat";
-function textareaHeightGroup(scope) {
-    if (usesFreeSize(scope)) return "chat";
-    if (scopeToTab(scope) === "plot") return "plot";
-    return "shared";
-}
-let compactUITextareaHeights = { shared: "", chat: "" };
-let chatHeightIsCustom = false;
-let resizeCandidateHeight = null;
-let cachedPresetRowHeight = 0;
-
+// 팝업 높이는 CSS(dvh)가 정한다. 키보드가 열리면 브라우저가 하단바와 함께 같은 순간에 줄여 준다.
 function getScopeTextarea(scope) {
     if (!compactUIPopup) return $();
     return compactUIPopup.find(scope === "plotNext" ? ".dm-compact--textarea-next" : ".dm-compact--textarea-main");
 }
 
-function measurePresetRowHeight() {
-    if (!compactUIPopup) return 0;
-
-    const presetRow = compactUIPopup.find(".dm-compact--preset-row");
-
-    if (!presetRow.length) return 0;
-
-    const wasHidden = compactUIPopup.hasClass("dm-compact--hide-preset");
-
-    if (wasHidden) {
-        compactUIPopup.removeClass("dm-compact--hide-preset");
-    }
-
-    const height = presetRow.outerHeight(true) || 0;
-
-    if (wasHidden) {
-        compactUIPopup.addClass("dm-compact--hide-preset");
-    }
-
-    return height;
-}
-
-function defaultTextareaHeightPx() {
-    return window.innerWidth <= 480 ? "130px" : "160px";
-}
-
-const PLOT_CHROME_PX = 45;
-const PLOT_MAIN_HEIGHT_RATIO = 0.4;
-
-function restoreTextareaHeightForCurrentScope() {
-    if (!compactUIPopup) return;
-
-    const isPlot = scopeToTab(currentScope) === "plot";
-    const textarea = getScopeTextarea(isPlot ? "plotMain" : currentScope);
-
-    if (!textarea.length) return;
-
-    const sharedPx = parseFloat(compactUITextareaHeights.shared || defaultTextareaHeightPx())
-        || parseFloat(defaultTextareaHeightPx());
-
-    if (isPlot) {
-        const total = Math.max(110, Math.round(sharedPx + cachedPresetRowHeight - PLOT_CHROME_PX));
-        const mainPx = Math.round(total * PLOT_MAIN_HEIGHT_RATIO);
-        textarea[0].style.height = `${mainPx}px`;
-        getScopeTextarea("plotNext")[0].style.height = `${total - mainPx}px`;
-        return;
-    }
-
-    // user 전송 탭은 크기 조절을 막고 항상 다른 탭과 같은 높이로 맞춘다
-    if (isUserView() || (usesFreeSize(currentScope) && !chatHeightIsCustom)) {
-        textarea[0].style.height = `${Math.round(sharedPx + cachedPresetRowHeight)}px`;
-        return;
-    }
-
-    const group = textareaHeightGroup(currentScope);
-    textarea[0].style.height = compactUITextareaHeights[group] || defaultTextareaHeightPx();
-}
-
-function applyTextareaHeightCap() {
-    if (!compactUIPopup) return;
-
-    const textarea = compactUIPopup.find(".dm-compact--textarea");
-
-    if (!textarea.length) return;
-
-    const header = compactUIPopup.find(".dm-compact--header");
-    const scopeRow = compactUIPopup.find(".dm-compact--scope-row");
-
-    const chromeHeight =
-        (header.outerHeight(true) || 0) +
-        (scopeRow.outerHeight(true) || 0) +
-        cachedPresetRowHeight +
-        16;
-
-    const viewportBasis = (window.screen && window.screen.availHeight) || window.innerHeight;
-    const viewportBudget = viewportBasis * (window.innerWidth <= 480 ? 0.55 : 0.6);
-    const maxTextareaHeight = Math.max(110, Math.round(viewportBudget - chromeHeight));
-
-    textarea.css("max-height", `${maxTextareaHeight}px`);
-}
 let sessionSnapshot = null;
 
 function isMeaningfulHistoryText(text) {
@@ -1866,7 +1773,9 @@ function syncPopupByCurrentState() {
 
     const userView = isUserView();
     compactUIPopup.toggleClass("dm-compact--user-mode", userView);
-    compactUIPopup.find(".dm-compact--title").text(userView ? USER_SEND_TITLE : "🪄전개지시M");
+    const titleEl = compactUIPopup.find(".dm-compact--title");
+    const titleText = userView ? USER_SEND_TITLE : "🪄전개지시M";
+    if (titleEl.text() !== titleText) titleEl.text(titleText);
 
     if (userView) {
         compactUIPopup
@@ -1999,19 +1908,10 @@ function switchToTab(nextTab) {
 
     flushHistorySession();
 
-    const outgoingGroup = textareaHeightGroup(currentScope);
-
-    if (outgoingGroup !== "plot") {
-        const outgoingTextarea = getScopeTextarea(currentScope);
-        compactUITextareaHeights[outgoingGroup] = outgoingTextarea.length ? outgoingTextarea[0].style.height : "";
-    }
-
     currentScope = nextScope;
     getSettings().lastScope = nextScope;
     saveAll();
     syncPopupByCurrentState();
-
-    restoreTextareaHeightForCurrentScope();
 }
 
 // user 메시지가 실제로 전송되면 팝업을 닫는다 (입력칸 내용은 SillyTavern이 비운다)
@@ -2052,7 +1952,6 @@ function closeCompactUIPopup() {
     presetReorderMode = false;
 
     $(document).off("click.compactUI");
-    $(document).off("mouseup.dmResize touchend.dmResize");
 }
 
 function showCompactUIPopup() {
@@ -2128,7 +2027,9 @@ function showCompactUIPopup() {
     `;
 
     compactUIPopup = $(popupHtml);
-    $("#nonQRFormItems").append(compactUIPopup);
+    // 하단바(#form_sheld) 안에 붙여서, 키보드 때문에 하단바가 움직이면 팝업도 같은 순간에 같이 움직이게 한다
+    const mount = $("#form_sheld").length ? $("#form_sheld") : $("#nonQRFormItems");
+    mount.append(compactUIPopup);
 
     setTimeout(() => {
         if (compactUIPopup) {
@@ -2139,10 +2040,6 @@ function showCompactUIPopup() {
     setupCompactUIEventListeners();
     applyPopupTypography();
     syncPopupByCurrentState();
-
-    cachedPresetRowHeight = measurePresetRowHeight();
-    restoreTextareaHeightForCurrentScope();
-    applyTextareaHeightCap();
 }
 
 function setupCompactUIEventListeners() {
@@ -2305,31 +2202,6 @@ function setupCompactUIEventListeners() {
 
     compactUIPopup.on("mousedown", ".dm-compact--radio", (e) => {
         e.preventDefault();
-    });
-
-    compactUIPopup.on("mousedown touchstart", ".dm-compact--textarea", function (e) {
-        if (isUserView() || !usesFreeSize(currentScope) || chatHeightIsCustom) {
-            resizeCandidateHeight = null;
-            return;
-        }
-
-        const point = (e.originalEvent && e.originalEvent.touches && e.originalEvent.touches[0]) || e.originalEvent || e;
-        const rect = this.getBoundingClientRect();
-        const nearResizeHandle = rect.right - point.clientX <= 20 && rect.bottom - point.clientY <= 20;
-
-        resizeCandidateHeight = nearResizeHandle ? this.style.height : null;
-    });
-
-    $(document).on("mouseup.dmResize touchend.dmResize", () => {
-        if (resizeCandidateHeight === null || !compactUIPopup) return;
-
-        const textarea = compactUIPopup.find(".dm-compact--textarea")[0];
-
-        if (textarea && textarea.style.height !== resizeCandidateHeight) {
-            chatHeightIsCustom = true;
-        }
-
-        resizeCandidateHeight = null;
     });
 
     bindTapAction(".dm-compact--clear", function () {
