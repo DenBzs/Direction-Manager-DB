@@ -260,11 +260,11 @@
     background-color: var(--black30a);
     color: var(--SmartThemeBodyColor);
     font-family: inherit;
-    font-size: var(--mainFontSize);
+    font-size: calc(var(--mainFontSize) * var(--dm-font-scale, 1));
     resize: vertical;
     box-sizing: border-box;
     transition: background-color 0.2s ease, border-color 0.2s ease;
-    line-height: 1.25;
+    line-height: var(--dm-line-height, 1.25);
 }
 
 .dm-compact--textarea:focus {
@@ -391,7 +391,7 @@
     }
 
     .dm-compact--textarea {
-        font-size: calc(var(--mainFontSize) * 0.85);
+        font-size: calc(var(--mainFontSize) * 0.85 * var(--dm-font-scale, 1));
     }
 }
 
@@ -843,15 +843,51 @@
     opacity: 0.75;
 }
 
-/* ── 버튼 빛: 무언가 프롬프트에 들어가고 있을 때 바깥쪽이 은은하게 하얗게 ── */
-.dm-compact--button[data-dm-lit="true"] > i,
-.dm-compact--button[data-dm-lit="true"] > svg {
-    filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.85)) drop-shadow(0 0 5px rgba(255, 255, 255, 0.45));
+/* ── 마법봉 아이콘 (Phosphor) ── */
+.dm-compact--icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 300ms ease;
 }
 
-.dm-compact--button > i,
-.dm-compact--button > svg {
-    transition: filter 300ms ease;
+.dm-compact--icon::before {
+    content: none !important;
+}
+
+.dm-compact--icon svg {
+    width: 1em;
+    height: 1em;
+    display: block;
+}
+
+/* 무언가 프롬프트에 들어가고 있으면 테마 강조색으로 */
+.dm-compact--button[data-dm-lit="true"] .dm-compact--icon {
+    color: var(--SmartThemeQuoteColor);
+}
+
+/* ── 설정: 글씨 크기·줄 간격 ── */
+.dm-range-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.dm-range-row label {
+    flex: 0 0 auto;
+    min-width: 64px;
+}
+
+.dm-range-row input[type="range"] {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.dm-range-value {
+    flex: 0 0 auto;
+    min-width: 44px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
 }
 
 /* 숨긴 탭은 팝업에서 안 보이게 */

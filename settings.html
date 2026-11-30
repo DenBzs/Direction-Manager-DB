@@ -9,7 +9,7 @@
         <details class="dm-data-details dm-guide">
             <summary>📖 사용법</summary>
             <div class="dm-guide-body">
-                <p>입력창 옆 <i class="fa-solid fa-wand-magic-sparkles"></i> 버튼을 누르면 팝업이 열려요. 무언가 프롬프트에 들어가고 있을 때는 버튼이 은은하게 빛나요.</p>
+                <p>입력창 옆 마법봉 버튼을 누르면 팝업이 열려요. 켜져 있고 내용이 있는 탭이 하나라도 있으면(= 프롬프트에 무언가 들어가는 중) 버튼이 테마 강조색으로 바뀌어요.</p>
 
                 <div class="dm-guide-title">탭마다 쓰는 곳</div>
                 <ul>
@@ -66,6 +66,22 @@
                 <label class="checkbox_label" for="direction_tab_visible_chat"><input type="checkbox" id="direction_tab_visible_chat" class="checkbox" data-tab="chat"><span>🗨️ 채팅</span></label>
             </div>
             <small class="dm-setting-hint dm-setting-hint--flush">끈 탭은 팝업에서 사라지고 프롬프트에도 들어가지 않아요. 써 둔 내용은 지워지지 않아서, 다시 켜면 그대로 돌아와요.</small>
+
+            <div class="dm-subtitle">팝업 글씨</div>
+            <div class="dm-range-row">
+                <label for="direction_popup_font_scale">크기</label>
+                <input type="range" id="direction_popup_font_scale" min="70" max="160" step="5" value="100">
+                <span class="dm-range-value" id="direction_popup_font_scale_value">100%</span>
+            </div>
+            <div class="dm-range-row">
+                <label for="direction_popup_line_height">줄 간격</label>
+                <input type="range" id="direction_popup_line_height" min="1" max="2.4" step="0.05" value="1.25">
+                <span class="dm-range-value" id="direction_popup_line_height_value">1.25</span>
+            </div>
+            <div class="dm-range-row">
+                <small class="dm-setting-hint dm-setting-hint--flush flex1">팝업을 열어 둔 채로 움직이면 바로 보여요.</small>
+                <button id="direction_popup_text_reset" type="button" class="menu_button" title="글씨 크기·줄 간격을 기본값으로">기본값</button>
+            </div>
         </div>
 
         <!-- ✏️ 프롬프트 -->
