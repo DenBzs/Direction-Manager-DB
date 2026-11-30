@@ -4,6 +4,23 @@ import { Popup } from "../../../popup.js";
 
 const extensionName = "Direction-Manager-DB";
 const LOG_PREFIX = "[🪄전개지시M]";
+
+// 입력줄 버튼 아이콘 (설정에서 고름). Phosphor 아이콘은 MIT License — https://phosphoricons.com
+const PH_MAGIC_WAND_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M48,64a8,8,0,0,1,8-8H72V40a8,8,0,0,1,16,0V56h16a8,8,0,0,1,0,16H88V88a8,8,0,0,1-16,0V72H56A8,8,0,0,1,48,64ZM184,192h-8v-8a8,8,0,0,0-16,0v8h-8a8,8,0,0,0,0,16h8v8a8,8,0,0,0,16,0v-8h8a8,8,0,0,0,0-16Zm56-48H224V128a8,8,0,0,0-16,0v16H192a8,8,0,0,0,0,16h16v16a8,8,0,0,0,16,0V160h16a8,8,0,0,0,0-16ZM219.31,80,80,219.31a16,16,0,0,1-22.62,0L36.68,198.63a16,16,0,0,1,0-22.63L176,36.69a16,16,0,0,1,22.63,0l20.68,20.68A16,16,0,0,1,219.31,80Zm-54.63,32L144,91.31l-96,96L68.68,208ZM208,68.69,187.31,48l-32,32L176,100.69Z"/></svg>';
+const PH_FEATHER_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M221.28,34.75a64,64,0,0,0-90.49,0L60.69,104A15.9,15.9,0,0,0,56,115.31v73.38L26.34,218.34a8,8,0,0,0,11.32,11.32L67.32,200H140.7A15.92,15.92,0,0,0,152,195.32l0,0,69.23-70A64,64,0,0,0,221.28,34.75ZM142.07,46.06A48,48,0,0,1,211.79,112H155.33l34.35-34.34a8,8,0,0,0-11.32-11.32L120,124.69V67.87ZM72,115.35l32-31.67v57l-32,32ZM140.7,184H83.32l56-56h56.74Z"/></svg>';
+const BUTTON_ICONS = [
+    { id: "wand-sparkles", label: "마법봉", html: '<i class="fa-solid fa-wand-sparkles"></i>' },
+    { id: "wand-magic-sparkles", label: "반짝이는 마법봉", html: '<i class="fa-solid fa-wand-magic-sparkles"></i>' },
+    { id: "ph-magic-wand", label: "얇은 마법봉", html: `<i class="dm-icon-svg">${PH_MAGIC_WAND_SVG}</i>` },
+    { id: "feather", label: "깃털", html: '<i class="fa-solid fa-feather"></i>' },
+    { id: "feather-pointed", label: "뾰족 깃털", html: '<i class="fa-solid fa-feather-pointed"></i>' },
+    { id: "ph-feather", label: "얇은 깃털", html: `<i class="dm-icon-svg">${PH_FEATHER_SVG}</i>` },
+];
+const DEFAULT_BUTTON_ICON = "wand-sparkles";
+
+function getButtonIcon(id) {
+    return BUTTON_ICONS.find((icon) => icon.id === id) || BUTTON_ICONS.find((icon) => icon.id === DEFAULT_BUTTON_ICON);
+}
 const extensionFolderUrl = new URL(".", import.meta.url).pathname;
 
 const DEFAULT_DIRECTION_PROMPT_CHAT = `<direction>
@@ -227,6 +244,7 @@ const defaultSettings = {
     userSendMode: false,
     chatOneShot: false,
     visibleTabs: { global: true, au: true, char: true, plot: true, chat: true },
+    buttonIcon: DEFAULT_BUTTON_ICON,
     popupFontScale: 100,
     popupLineHeight: 1.25,
     dataEpoch: 0,
@@ -893,6 +911,7 @@ function normalizeSettings() {
     TAB_ORDER.forEach((tab) => {
         settings.visibleTabs[tab] = visible[tab] !== false;
     });
+    settings.buttonIcon = BUTTON_ICONS.some((icon) => icon.id === settings.buttonIcon) ? settings.buttonIcon : DEFAULT_BUTTON_ICON;
     settings.popupFontScale = clampNumber(settings.popupFontScale, POPUP_FONT_SCALE_RANGE, defaultSettings.popupFontScale);
     settings.popupLineHeight = clampNumber(settings.popupLineHeight, POPUP_LINE_HEIGHT_RANGE, defaultSettings.popupLineHeight);
     if (!TAB_ORDER.some((tab) => settings.visibleTabs[tab])) {
@@ -2606,7 +2625,7 @@ function addCompactUIButton() {
 
     const buttonHtml = `
         <div class="dm-compact--button menu_button" title="🪄전개지시M 빠른 편집">
-            <i class="fa-solid fa-wand-sparkles dm-compact--icon"></i>
+            <span class="dm-compact--icon">${getButtonIcon(getSettings().buttonIcon).html}</span>
         </div>
     `;
 
@@ -2661,11 +2680,37 @@ function refreshPromptEditorState() {
     $("#direction_prompt_revert").prop("disabled", !dirty);
 }
 
+function renderIconChoices() {
+    const box = $("#direction_icon_choices");
+    if (!box.length) return;
+
+    const current = getSettings().buttonIcon;
+
+    if (!box.children().length) {
+        box.html(BUTTON_ICONS.map((icon) => `
+            <button type="button" class="menu_button dm-icon-choice" data-icon="${icon.id}" title="${escapeHtml(icon.label)}">
+                <span class="dm-icon-choice-glyph">${icon.html}</span>
+                <span class="dm-icon-choice-label">${escapeHtml(icon.label)}</span>
+            </button>`).join(""));
+    }
+
+    box.find(".dm-icon-choice").each(function () {
+        const selected = $(this).attr("data-icon") === current;
+        $(this).toggleClass("dm-icon-choice--selected", selected).attr("aria-pressed", String(selected));
+    });
+}
+
+function applyButtonIcon() {
+    if (!compactUIButton) return;
+    compactUIButton.find(".dm-compact--icon").html(getButtonIcon(getSettings().buttonIcon).html);
+}
+
 function updateExtensionMenuUI() {
     const settings = getSettings();
 
     $("#direction_manager_enabled").prop("checked", settings.extensionEnabled);
     $("#direction_chat_oneshot").prop("checked", settings.chatOneShot);
+    renderIconChoices();
     $("#direction_popup_font_scale").val(settings.popupFontScale);
     $("#direction_popup_font_scale_value").text(`${settings.popupFontScale}%`);
     $("#direction_popup_line_height").val(settings.popupLineHeight);
@@ -2884,6 +2929,13 @@ function setupExtensionMenuEventHandlers() {
         saveAll();
         updateExtensionMenuUI();
         refreshPopupIfOpened();
+    });
+
+    $("#direction_icon_choices").on("click", ".dm-icon-choice", function () {
+        getSettings().buttonIcon = String($(this).attr("data-icon"));
+        applyButtonIcon();
+        renderIconChoices();
+        saveAll();
     });
 
     $("#direction_popup_font_scale").on("input", function () {
