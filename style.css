@@ -848,8 +848,61 @@
     transition: color 300ms ease;
 }
 
+/* Phosphor(SVG) 아이콘: Font Awesome 글자 아이콘과 같은 크기로 */
+.dm-icon-svg {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-style: normal;
+    line-height: 1;
+}
+
+.dm-icon-svg svg {
+    width: 1.1em;
+    height: 1.1em;
+    display: block;
+}
+
+/* 설정: 아이콘 고르기 */
+.dm-icon-choices {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.dm-icon-choice {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    padding: 8px 4px;
+    min-width: 0;
+    opacity: 0.75;
+}
+
+.dm-icon-choice-glyph {
+    font-size: 1.4em;
+    line-height: 1;
+}
+
+.dm-icon-choice-label {
+    font-size: 0.8em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+}
+
+.dm-icon-choice--selected {
+    opacity: 1;
+    border-color: var(--SmartThemeQuoteColor);
+    color: var(--SmartThemeQuoteColor);
+}
+
 /* 무언가 프롬프트에 들어가고 있으면 테마 강조색으로 */
-.dm-compact--button[data-dm-lit="true"] .dm-compact--icon {
+.dm-compact--button[data-dm-lit="true"] .dm-compact--icon,
+.dm-compact--button[data-dm-lit="true"] .dm-compact--icon > * {
     color: var(--SmartThemeQuoteColor);
 }
 
