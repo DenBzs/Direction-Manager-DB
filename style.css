@@ -843,22 +843,9 @@
     opacity: 0.75;
 }
 
-/* ── 깃털 아이콘 (Phosphor) ── */
+/* ── 버튼 아이콘 ── */
 .dm-compact--icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     transition: color 300ms ease;
-}
-
-.dm-compact--icon::before {
-    content: none !important;
-}
-
-.dm-compact--icon svg {
-    width: 1em;
-    height: 1em;
-    display: block;
 }
 
 /* 무언가 프롬프트에 들어가고 있으면 테마 강조색으로 */

@@ -4,8 +4,6 @@ import { Popup } from "../../../popup.js";
 
 const extensionName = "Direction-Manager-DB";
 const LOG_PREFIX = "[🪄전개지시M]";
-// Phosphor Icons "Feather" (regular), MIT License — https://phosphoricons.com
-const FEATHER_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M221.28,34.75a64,64,0,0,0-90.49,0L60.69,104A15.9,15.9,0,0,0,56,115.31v73.38L26.34,218.34a8,8,0,0,0,11.32,11.32L67.32,200H140.7A15.92,15.92,0,0,0,152,195.32l0,0,69.23-70A64,64,0,0,0,221.28,34.75ZM142.07,46.06A48,48,0,0,1,211.79,112H155.33l34.35-34.34a8,8,0,0,0-11.32-11.32L120,124.69V67.87ZM72,115.35l32-31.67v57l-32,32ZM140.7,184H83.32l56-56h56.74Z"/></svg>';
 const extensionFolderUrl = new URL(".", import.meta.url).pathname;
 
 const DEFAULT_DIRECTION_PROMPT_CHAT = `<direction>
@@ -2608,7 +2606,7 @@ function addCompactUIButton() {
 
     const buttonHtml = `
         <div class="dm-compact--button menu_button" title="🪄전개지시M 빠른 편집">
-            <i class="fa-solid dm-compact--icon">${FEATHER_SVG}</i>
+            <i class="fa-solid fa-wand-sparkles dm-compact--icon"></i>
         </div>
     `;
 
