@@ -41,10 +41,14 @@
     position: absolute;
     bottom: calc(100% + 8px);
     left: 4px;
-    width: min(450px, calc(100% - 8px));
-    /* 화면 높이에 맞춘다. 키보드가 열리면 dvh가 줄어서 높이도 자동으로 줄어든다 (위치는 뒤집지 않음) */
-    height: min(384px, calc(100vh - var(--topBarBlockSize, 40px) - var(--bottomFormBlockSize, 50px) - 40px));
-    height: min(384px, calc(100dvh - var(--topBarBlockSize, 40px) - var(--bottomFormBlockSize, 50px) - 40px));
+    width: min(400px, calc(100% - 40px));
+    /* 높이는 고정(230px). 키보드가 열려도 그대로이고, 화면이 그보다 작을 때만 남은 공간에 맞춰 줄어든다 (위치는 뒤집지 않음) */
+    height: min(230px, calc(100vh - var(--topBarBlockSize, 40px) - var(--bottomFormBlockSize, 50px) - 40px));
+    height: min(230px, calc(100dvh - var(--topBarBlockSize, 40px) - var(--bottomFormBlockSize, 50px) - 40px));
+    /* 키보드로 화면이 바뀔 때 팝업 안쪽은 다시 계산·그리지 않고 한 덩어리로 옮겨지게 */
+    contain: layout paint;
+    transform: translateZ(0);
+    backface-visibility: hidden;
     display: flex;
     flex-direction: column;
     white-space: normal;
