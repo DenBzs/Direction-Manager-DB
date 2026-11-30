@@ -194,6 +194,8 @@ const defaultSettings = {
     promptDepth: { ...DEFAULT_PROMPT_DEPTHS },
     lastScope: "chat",
     userSendMode: false,
+    chatOneShot: false,
+    dataEpoch: 0,
     _migratedV2: false,
     _migratedV3: false,
     _migratedV4: false,
@@ -342,7 +344,7 @@ function flushHistorySession() {
             scopedValue.content = scopedValue.entries[scopedValue.activeIndex];
 
             if (setCurrentScopeState(placeholder.key, scopedValue)) {
-                saveSettingsDebounced();
+                saveAll();
             }
         }
     }
@@ -370,7 +372,7 @@ function navigateHistory(direction) {
     getScopeTextarea(currentScope).val(scopedValue.content);
     beginHistorySession(scopedValue);
     applyPlaceholderToSystem(placeholder);
-    saveSettingsDebounced();
+    saveAll();
     updateAppliedIndicator();
     refreshPresetControls();
 }
@@ -403,6 +405,202 @@ function cloneSettings(obj) {
 function getSettings() {
     extension_settings[extensionName] = extension_settings[extensionName] || {};
     return extension_settings[extensionName];
+}
+
+// ── 채팅방별 데이터 저장소: 채팅 파일의 chat_metadata ──
+// 채팅 파일에 같이 저장되므로 이름을 바꾸거나, 분기하거나, 내보내도 따라가고, 새로 만든 채팅에는 아무것도 없다.
+const META_KEY = extensionName;
+const CHAT_STORES = ["globals", "aus", "chars", "chats", "plotMains", "plotNexts"];
+const SCOPE_STORE = { global: "globals", au: "aus", char: "chars", plotMain: "plotMains", plotNext: "plotNexts", chat: "chats" };
+const META_SAVE_DELAY_MS = 1000;
+
+let metaDirty = false;
+let metaSaveTimer = null;
+let metaSaveRef = null;
+
+function getChatMetadataObject() {
+    const md = getContext()?.chatMetadata;
+    return md && typeof md === "object" ? md : null;
+}
+
+// create=true면 없을 때 만든다. "모든 채팅방 데이터 삭제" 이전에 저장된 데이터(epoch가 낮음)는 없는 것으로 친다.
+function getChatMeta(create = false) {
+    if (!getCurrentChatKey()) return null;
+
+    const md = getChatMetadataObject();
+    if (!md) return null;
+
+    const epoch = getSettings().dataEpoch || 0;
+    let meta = md[META_KEY];
+
+    if (meta && (typeof meta !== "object" || (Number(meta.epoch) || 0) < epoch)) {
+        if (!create) return null;
+        meta = null;
+    }
+
+    if (!meta) {
+        if (!create) return null;
+        meta = { epoch };
+        md[META_KEY] = meta;
+    }
+
+    if (create) metaDirty = true;
+    return meta;
+}
+
+function getChatEntry(storeKey) {
+    const entry = getChatMeta(false)?.[storeKey];
+    return entry && typeof entry === "object" ? entry : null;
+}
+
+function ensureChatEntry(storeKey, init) {
+    const meta = getChatMeta(true);
+    if (!meta) return null;
+
+    if (!meta[storeKey] || typeof meta[storeKey] !== "object") {
+        meta[storeKey] = init ? init() : {};
+    }
+
+    meta[storeKey] = sanitizeScopeState(meta[storeKey]);
+    return meta[storeKey];
+}
+
+function deleteChatEntry(storeKey) {
+    const meta = getChatMeta(false);
+
+    if (meta && meta[storeKey]) {
+        delete meta[storeKey];
+        metaDirty = true;
+    }
+
+    // 예전 버전이 extension_settings에 남긴 데이터도 같이 지운다
+    const key = getCurrentChatKey();
+    const legacy = getSettings()[storeKey];
+    if (key && legacy && legacy[key]) delete legacy[key];
+}
+
+function flushMetaSave() {
+    if (!metaSaveTimer) return;
+
+    clearTimeout(metaSaveTimer);
+    metaSaveTimer = null;
+
+    const context = getContext();
+    const ref = metaSaveRef;
+    metaSaveRef = null;
+
+    // 그사이 채팅방이 바뀌었으면 엉뚱한 채팅에 저장하지 않는다
+    if (!context || context.chatMetadata !== ref) {
+        console.warn(`${LOG_PREFIX} 채팅방이 바뀌어 직전 채팅의 변경 내용 저장을 건너뛰었습니다.`);
+        return;
+    }
+
+    try {
+        const result = typeof context.saveMetadata === "function"
+            ? context.saveMetadata()
+            : context.saveMetadataDebounced?.();
+        result?.catch?.((error) => console.warn(`${LOG_PREFIX} 채팅 메타데이터 저장 실패:`, error));
+    } catch (error) {
+        console.warn(`${LOG_PREFIX} 채팅 메타데이터 저장 실패:`, error);
+    }
+}
+
+function scheduleMetaSave() {
+    const md = getChatMetadataObject();
+    if (!md) return;
+
+    if (metaSaveTimer && metaSaveRef !== md) flushMetaSave();
+
+    clearTimeout(metaSaveTimer);
+    metaSaveRef = md;
+    metaSaveTimer = setTimeout(flushMetaSave, META_SAVE_DELAY_MS);
+}
+
+function saveAll() {
+    saveSettingsDebounced();
+
+    if (metaDirty) {
+        metaDirty = false;
+        scheduleMetaSave();
+    }
+}
+
+// 예전 버전(extension_settings에 채팅 키로 저장)의 데이터를 지금 채팅 파일로 옮긴다. 채팅방을 열 때마다 한 번씩.
+function migrateLegacyChatData() {
+    const key = getCurrentChatKey();
+    if (!key || !getChatMetadataObject()) return false;
+
+    const settings = getSettings();
+    let moved = false;
+
+    CHAT_STORES.forEach((store) => {
+        const legacy = settings[store]?.[key];
+        if (!legacy) return;
+
+        const meta = getChatMeta(true);
+        if (!meta) return;
+
+        if (!meta[store]) meta[store] = sanitizeScopeState(legacy);
+        delete settings[store][key];
+        moved = true;
+    });
+
+    if (moved) console.log(`${LOG_PREFIX} 이 채팅방의 데이터를 채팅 파일로 옮겼습니다.`);
+    return moved;
+}
+
+// 다른 채팅방에서 프리셋을 저장/삭제한 결과를 지금 채팅방에 반영한다.
+// presetBase = 이 채팅방이 마지막으로 본 프리셋 내용. 지금 내용이 그대로면(고치는 중이 아니면) 새 내용으로 바꾼다.
+function syncPresetEntries() {
+    const meta = getChatMeta(false);
+    if (!meta) return false;
+
+    let changed = false;
+
+    Object.keys(SHARED_SCOPES).forEach((scope) => {
+        const entry = meta[SHARED_SCOPES[scope].store];
+        if (!entry || typeof entry !== "object") return;
+
+        const list = getPresetList("direction", scope);
+
+        if (entry.presetId) {
+            const direction = sanitizePlaceholderValue(entry.direction);
+            const preset = list.find((item) => item.id === entry.presetId);
+
+            if (!preset) {
+                const fallback = getFirstPinnedPreset(scope);
+                entry.presetId = fallback ? fallback.id : "";
+                entry.direction = sanitizePlaceholderValue({ entries: [fallback ? fallback.content : ""], activeIndex: 0 });
+                if (fallback) entry.presetBase = fallback.content;
+                else delete entry.presetBase;
+                changed = true;
+            } else if (direction.content === preset.content) {
+                if (entry.presetBase !== preset.content) {
+                    entry.presetBase = preset.content;
+                    changed = true;
+                }
+            } else if (typeof entry.presetBase === "string" && direction.content === entry.presetBase) {
+                const entries = direction.entries.slice();
+                entries[direction.activeIndex] = preset.content;
+                entry.direction = sanitizePlaceholderValue({ ...direction, entries });
+                entry.presetBase = preset.content;
+                changed = true;
+            }
+        }
+
+        if (Array.isArray(entry.onIds)) {
+            const ids = new Set(list.map((item) => item.id));
+            const kept = entry.onIds.filter((id) => ids.has(id));
+
+            if (kept.length !== entry.onIds.length) {
+                entry.onIds = kept;
+                changed = true;
+            }
+        }
+    });
+
+    if (changed) metaDirty = true;
+    return changed;
 }
 
 function sanitizePlaceholderValue(value) {
@@ -445,6 +643,10 @@ function sanitizeScopeState(scopeState) {
 
     if (Array.isArray(source.onIds)) {
         state.onIds = source.onIds.filter((id) => typeof id === "string");
+    }
+
+    if (typeof source.presetBase === "string") {
+        state.presetBase = source.presetBase;
     }
 
     return state;
@@ -651,6 +853,8 @@ function normalizeSettings() {
     settings.promptDepth = normalizePromptDepth(settings.promptDepth);
     settings.lastScope = SCOPE_ORDER.includes(settings.lastScope) ? settings.lastScope : "chat";
     settings.userSendMode = Boolean(settings.userSendMode);
+    settings.chatOneShot = Boolean(settings.chatOneShot);
+    settings.dataEpoch = Number.isInteger(settings.dataEpoch) && settings.dataEpoch > 0 ? settings.dataEpoch : 0;
     settings._migratedV2 = Boolean(settings._migratedV2);
     settings._migratedV3 = Boolean(settings._migratedV3);
     settings._migratedV4 = Boolean(settings._migratedV4);
@@ -967,7 +1171,7 @@ async function loadSettings() {
     const migratedV11 = migrateV11MergeCharPresetsIfNeeded();
 
     if (migrated || migratedV3 || migratedV4 || migratedV5 || migratedV6 || migratedV7 || migratedV8 || migratedV9 || migratedV10 || migratedV11 || pruned) {
-        saveSettingsDebounced();
+        saveAll();
     }
 }
 
@@ -975,13 +1179,12 @@ function getSharedScoped(scope) {
     const settings = getSettings();
     const { shared: sharedKey, store: storeKey } = SHARED_SCOPES[scope];
     const shared = sanitizeScopeState(settings[sharedKey]);
-    const key = getCurrentChatKey();
 
-    if (!key) {
+    if (!getCurrentChatKey()) {
         return shared;
     }
 
-    const entry = settings[storeKey]?.[key];
+    const entry = getChatEntry(storeKey);
     let direction;
     let presetId = "";
     let onIds;
@@ -1012,25 +1215,24 @@ function ensureSharedScoped(scope) {
     const settings = getSettings();
     const { shared: sharedKey, store: storeKey } = SHARED_SCOPES[scope];
     settings[sharedKey] = sanitizeScopeState(settings[sharedKey]);
-    const key = getCurrentChatKey();
 
-    if (!key) {
+    if (!getCurrentChatKey()) {
         return settings[sharedKey];
     }
 
-    settings[storeKey] = settings[storeKey] && typeof settings[storeKey] === "object" ? settings[storeKey] : {};
-
-    if (!settings[storeKey][key]) {
+    const entry = ensureChatEntry(storeKey, () => {
         const current = getSharedScoped(scope);
-        settings[storeKey][key] = sanitizeScopeState({
+        return {
             direction: current.direction,
             presetId: current.presetId,
             onIds: getEffectiveOnIds(scope, current),
-        });
-    }
+            presetBase: current.presetId ? current.direction.content : undefined,
+        };
+    });
 
-    const entry = sanitizeScopeState(settings[storeKey][key]);
-    settings[storeKey][key] = entry;
+    if (!entry) {
+        return settings[sharedKey];
+    }
 
     return {
         get direction() {
@@ -1057,56 +1259,20 @@ function ensureSharedScoped(scope) {
 }
 
 function ensureScopedSettings(scope) {
-    const settings = getSettings();
-
     if (isPresetScope(scope)) {
         return ensureSharedScoped(scope);
     }
 
-    if (scope === "char") {
-        const key = getCurrentCharKey();
-        if (!key) return null;
-        settings.chars[key] = sanitizeScopeState(settings.chars[key]);
-        return settings.chars[key];
-    }
-
-    if (PLOT_STORE[scope]) {
-        const key = getCurrentChatKey();
-        if (!key) return null;
-        const storeKey = PLOT_STORE[scope];
-        settings[storeKey] = settings[storeKey] && typeof settings[storeKey] === "object" ? settings[storeKey] : {};
-        settings[storeKey][key] = sanitizeScopeState(settings[storeKey][key]);
-        return settings[storeKey][key];
-    }
-
-    const key = getCurrentChatKey();
-    if (!key) return null;
-    settings.chats[key] = sanitizeScopeState(settings.chats[key]);
-    return settings.chats[key];
+    return ensureChatEntry(SCOPE_STORE[scope] || "chats");
 }
 
 function getScopedSettings(scope) {
-    const settings = getSettings();
-
     if (isPresetScope(scope)) {
         return getSharedScoped(scope);
     }
 
-    if (scope === "char") {
-        const key = getCurrentCharKey();
-        if (!key) return null;
-        return sanitizeScopeState(settings.chars[key]);
-    }
-
-    if (PLOT_STORE[scope]) {
-        const key = getCurrentChatKey();
-        if (!key) return null;
-        return sanitizeScopeState(settings[PLOT_STORE[scope]]?.[key]);
-    }
-
-    const key = getCurrentChatKey();
-    if (!key) return null;
-    return sanitizeScopeState(settings.chats[key]);
+    if (!getCurrentChatKey()) return null;
+    return sanitizeScopeState(getChatEntry(SCOPE_STORE[scope] || "chats"));
 }
 
 function getScopedPlaceholder(scope, placeholderKey) {
@@ -1154,6 +1320,12 @@ function commitDirectionContentNow(placeholder) {
 }
 
 function applyPlaceholderToSystem(placeholder) {
+    // 확장이 꺼져 있으면 채팅방을 옮기거나 새로고침해도 {{direction}} 매크로를 다시 등록하지 않는다
+    if (!getSettings().extensionEnabled) {
+        removePlaceholderFromSystem(placeholder.key);
+        return;
+    }
+
     const combined = resolveCombinedContent(placeholder.key);
 
     if (combined.activeScopes.length === 0) {
@@ -1414,7 +1586,11 @@ function purgeDeletedPreset(scope, presetId, deletedContent) {
     const fallbackContent = fallback ? fallback.content : "";
     const freshDirection = () => sanitizePlaceholderValue({ entries: [fallbackContent], activeIndex: 0 });
 
-    Object.values(store || {}).forEach((entry) => {
+    // 예전 저장소(extension_settings)와 지금 채팅방. 다른 채팅방은 열 때 syncPresetEntries가 정리한다.
+    const currentEntry = getChatEntry(storeKey);
+    if (currentEntry) metaDirty = true;
+
+    [...Object.values(store || {}), currentEntry].forEach((entry) => {
         if (!entry) return;
 
         const content = typeof entry.direction?.content === "string" ? entry.direction.content : "";
@@ -1423,6 +1599,8 @@ function purgeDeletedPreset(scope, presetId, deletedContent) {
         if (wasOpen) {
             entry.presetId = fallbackId;
             entry.direction = freshDirection();
+            if (fallback) entry.presetBase = fallbackContent;
+            else delete entry.presetBase;
         }
 
         if (Array.isArray(entry.onIds)) entry.onIds = entry.onIds.filter((id) => id !== presetId);
@@ -1564,7 +1742,7 @@ function switchActiveField(scope) {
     }
 
     getSettings().lastScope = scope;
-    saveSettingsDebounced();
+    saveAll();
 
     const state = getCurrentScopeState(getPopupCurrentPlaceholder().key);
     beginHistorySession(state);
@@ -1669,7 +1847,7 @@ function isUserView() {
 function setUserSendMode(value) {
     userSendMode = Boolean(value);
     getSettings().userSendMode = userSendMode;
-    saveSettingsDebounced();
+    saveAll();
 }
 
 // 숨겨 둔 채팅 입력칸(#send_textarea)에 값을 넣는다.
@@ -1748,7 +1926,7 @@ function switchToTab(nextTab) {
 
     currentScope = nextScope;
     getSettings().lastScope = nextScope;
-    saveSettingsDebounced();
+    saveAll();
     syncPopupByCurrentState();
 
     restoreTextareaHeightForCurrentScope();
@@ -1767,6 +1945,9 @@ function closeCompactUIPopup() {
     }
 
     flushHistorySession();
+    // 팝업 바깥(채팅 목록 등)을 눌러 닫는 경우가 많으니, 채팅방이 바뀌기 전에 바로 저장해 둔다
+    saveAll();
+    flushMetaSave();
 
     if (compactUIPopup) {
         compactUIPopup.removeClass("dm-compact--active");
@@ -1811,7 +1992,7 @@ function showCompactUIPopup() {
         <div class="dm-compact--popup">
             <div class="dm-compact--header">
                 <input type="checkbox" class="dm-compact--radio" title="이 범위 켜기/끄기">
-                <div class="dm-compact--title">🪄전개지시M</div>
+                <div class="dm-compact--title" title="꾹 누르면 프롬프트 미리보기">🪄전개지시M</div>
                 <div class="dm-compact--header-spacer"></div>
                 <button class="dm-compact--history-btn dm-compact--history-prev" type="button" title="이전 내용 보기">
                     <i class="fa-solid fa-arrow-left"></i>
@@ -1963,6 +2144,40 @@ function setupCompactUIEventListeners() {
         compactUIPopup.on("contextmenu", chatTabSelector, (e) => e.preventDefault());
     })();
 
+    // 제목 꾹 누르기: 지금 들어갈 프롬프트 미리보기 (섹션별 토큰 수 포함)
+    (function bindTitleLongPress() {
+        const titleSelector = ".dm-compact--title";
+        let pressTimer = null;
+
+        const cancelPress = () => {
+            clearTimeout(pressTimer);
+            pressTimer = null;
+        };
+
+        const pressStart = () => {
+            cancelPress();
+            pressTimer = setTimeout(() => {
+                pressTimer = null;
+                showPromptPreview();
+            }, USER_SEND_LONG_PRESS_MS);
+        };
+
+        compactUIPopup.on("touchstart", titleSelector, (e) => {
+            e.preventDefault();
+            pressStart();
+        });
+        compactUIPopup.on("touchend touchcancel", titleSelector, (e) => {
+            e.preventDefault();
+            cancelPress();
+        });
+        compactUIPopup.on("mousedown", titleSelector, (e) => {
+            e.preventDefault();
+            pressStart();
+        });
+        compactUIPopup.on("mouseup mouseleave", titleSelector, cancelPress);
+        compactUIPopup.on("contextmenu", titleSelector, (e) => e.preventDefault());
+    })();
+
     bindTapAction(".dm-compact--history-prev", () => navigateHistory(-1));
     bindTapAction(".dm-compact--history-next", () => navigateHistory(1));
 
@@ -1995,7 +2210,7 @@ function setupCompactUIEventListeners() {
         compactUIPopup.toggleClass("dm-compact--scope-off", !isEnabled);
 
         applyPlaceholderToSystem(currentPlaceholder);
-        saveSettingsDebounced();
+        saveAll();
         updateAppliedIndicator();
     });
 
@@ -2057,7 +2272,7 @@ function setupCompactUIEventListeners() {
 
         getScopeTextarea(currentScope).val("");
         applyPlaceholderToSystem(currentPlaceholder);
-        saveSettingsDebounced();
+        saveAll();
         updateAppliedIndicator();
         refreshPresetControls();
     });
@@ -2109,7 +2324,7 @@ function setupCompactUIEventListeners() {
             commitDirectionContentNow(currentPlaceholder);
         }, 250);
 
-        saveSettingsDebounced();
+        saveAll();
         schedulePresetControlsRefresh();
     });
 
@@ -2118,8 +2333,9 @@ function setupCompactUIEventListeners() {
 
         setSelectedPresetId(currentScope, preset.id);
         getScopeTextarea(currentScope).val(preset.content).trigger("input");
+        syncPresetEntries();
         commitDirectionContentNow(placeholder);
-        saveSettingsDebounced();
+        saveAll();
         setPresetListOpen(false);
         renderPresetSelect();
     }
@@ -2147,13 +2363,13 @@ function setupCompactUIEventListeners() {
 
             if (setPresetOn(currentScope, id, !isOn)) {
                 commitDirectionContentNow(placeholder);
-                saveSettingsDebounced();
+                saveAll();
                 renderPresetSelect();
             }
         } else if (act === "pin" && index >= 0) {
             const pins = getPinnedIds(currentScope);
             settings.presetPins[currentScope] = pins.includes(id) ? pins.filter((pinId) => pinId !== id) : [...pins, id];
-            saveSettingsDebounced();
+            saveAll();
             renderPresetSelect();
         } else if (act === "del" && index >= 0) {
             deletePresetById(id);
@@ -2163,7 +2379,7 @@ function setupCompactUIEventListeners() {
             if (swapWith < 0 || swapWith >= list.length) return;
 
             [list[index], list[swapWith]] = [list[swapWith], list[index]];
-            saveSettingsDebounced();
+            saveAll();
             renderPresetList();
         } else if (index >= 0 && !presetReorderMode) {
             selectPreset(list[index]);
@@ -2189,8 +2405,9 @@ function setupCompactUIEventListeners() {
         getPresetList(placeholder.key, currentScope).push(preset);
         setSelectedPresetId(currentScope, preset.id);
         setPresetOn(currentScope, preset.id, true);
+        syncPresetEntries();
         commitDirectionContentNow(placeholder);
-        saveSettingsDebounced();
+        saveAll();
         renderPresetSelect();
     }
 
@@ -2215,7 +2432,8 @@ function setupCompactUIEventListeners() {
         preset.content = textareaValue;
         propagatePresetContent(currentScope, preset.id, oldContent, textareaValue);
         setSelectedPresetId(currentScope, preset.id);
-        saveSettingsDebounced();
+        syncPresetEntries();
+        saveAll();
         applyAllPlaceholders();
         renderPresetSelect();
         toastr.success(`"${preset.name}" 프리셋에 저장했어요.`);
@@ -2235,7 +2453,7 @@ function setupCompactUIEventListeners() {
         if (!newName || !newName.trim()) return;
 
         target.name = newName.trim();
-        saveSettingsDebounced();
+        saveAll();
         renderPresetSelect();
     });
 
@@ -2271,7 +2489,7 @@ function setupCompactUIEventListeners() {
         }
 
         commitDirectionContentNow(placeholder);
-        saveSettingsDebounced();
+        saveAll();
         renderPresetSelect();
     }
 
@@ -2382,6 +2600,7 @@ function updateExtensionMenuUI() {
     const settings = getSettings();
 
     $("#direction_manager_enabled").prop("checked", settings.extensionEnabled);
+    $("#direction_chat_oneshot").prop("checked", settings.chatOneShot);
 
     $(".dm-prompt-tab-btn")
         .removeClass("dm-prompt-tab-btn--active")
@@ -2412,10 +2631,9 @@ async function clearCurrentCharScopeData() {
         return;
     }
 
-    const settings = getSettings();
-    delete settings.chars[key];
+    deleteChatEntry("chars");
     applyAllPlaceholders();
-    saveSettingsDebounced();
+    saveAll();
     refreshPopupIfOpened();
 }
 
@@ -2447,8 +2665,16 @@ async function clearAllScopeData() {
         settings[storeKey] = {};
     });
 
+    // 다른 채팅방 파일은 지금 고칠 수 없으므로, 번호를 올려서 이전에 저장된 데이터는 열 때 없는 것으로 친다
+    settings.dataEpoch = (Number(settings.dataEpoch) || 0) + 1;
+    const md = getChatMetadataObject();
+    if (md && md[META_KEY]) {
+        delete md[META_KEY];
+        metaDirty = true;
+    }
+
     applyAllPlaceholders();
-    saveSettingsDebounced();
+    saveAll();
     refreshPopupIfOpened();
     toastr.success("모든 채팅방의 저장 내용을 삭제했어요.");
 }
@@ -2467,9 +2693,9 @@ async function clearCurrentGlobalScopeData() {
         return;
     }
 
-    delete getSettings().globals[key];
+    deleteChatEntry("globals");
     applyAllPlaceholders();
-    saveSettingsDebounced();
+    saveAll();
     refreshPopupIfOpened();
 }
 
@@ -2487,9 +2713,9 @@ async function clearCurrentAuScopeData() {
         return;
     }
 
-    delete getSettings().aus[key];
+    deleteChatEntry("aus");
     applyAllPlaceholders();
-    saveSettingsDebounced();
+    saveAll();
     refreshPopupIfOpened();
 }
 
@@ -2507,10 +2733,9 @@ async function clearCurrentChatScopeData() {
         return;
     }
 
-    const settings = getSettings();
-    delete settings.chats[key];
+    deleteChatEntry("chats");
     applyAllPlaceholders();
-    saveSettingsDebounced();
+    saveAll();
     refreshPopupIfOpened();
 }
 
@@ -2528,16 +2753,10 @@ async function clearCurrentPlotScopeData() {
         return;
     }
 
-    const settings = getSettings();
-
-    Object.values(PLOT_STORE).forEach((storeKey) => {
-        if (settings[storeKey]) {
-            delete settings[storeKey][key];
-        }
-    });
+    Object.values(PLOT_STORE).forEach((storeKey) => deleteChatEntry(storeKey));
 
     applyAllPlaceholders();
-    saveSettingsDebounced();
+    saveAll();
     refreshPopupIfOpened();
 }
 
@@ -2564,7 +2783,12 @@ function setupExtensionMenuEventHandlers() {
             removeAllPlaceholders();
         }
 
-        saveSettingsDebounced();
+        saveAll();
+    });
+
+    $("#direction_chat_oneshot").on("change", function () {
+        getSettings().chatOneShot = $(this).is(":checked");
+        saveAll();
     });
 
     $(".dm-prompt-tab-btn").on("click", function () {
@@ -2593,7 +2817,7 @@ function setupExtensionMenuEventHandlers() {
         settings.directionPrompt = normalizeDirectionPromptObject(settings.directionPrompt);
         settings.directionPrompt[promptEditorScope] = draft;
         delete promptDrafts[promptEditorScope];
-        saveSettingsDebounced();
+        saveAll();
         refreshPromptEditorState();
         toastr.success("프롬프트를 저장했어요.");
     });
@@ -2609,7 +2833,7 @@ function setupExtensionMenuEventHandlers() {
             const settings = getSettings();
             settings.promptDepth = normalizePromptDepth(settings.promptDepth);
             settings.promptDepth[scope] = Number.isNaN(value) ? DEFAULT_PROMPT_DEPTHS[scope] : value;
-            saveSettingsDebounced();
+            saveAll();
         });
     };
 
@@ -2627,7 +2851,7 @@ function setupExtensionMenuEventHandlers() {
         settings.promptDepth = { ...DEFAULT_PROMPT_DEPTHS };
         promptDrafts = {};
         updateExtensionMenuUI();
-        saveSettingsDebounced();
+        saveAll();
     });
 
     $("#direction_clear_global").on("click", clearCurrentGlobalScopeData);
@@ -2639,23 +2863,37 @@ function setupExtensionMenuEventHandlers() {
 }
 
 function handleContextChanged() {
+    const migrated = migrateLegacyChatData();
+    const synced = syncPresetEntries();
+
+    if (migrated || synced) {
+        saveAll();
+    }
+
     applyAllPlaceholders();
     refreshPopupIfOpened();
 }
 
-function injectDirectionPrompt(eventData) {
+// {{char}}·{{user}} 등 실리태번 매크로를 실제 값으로 바꾼다 (이 시점엔 ST가 이미 치환을 끝낸 뒤라 직접 해야 한다)
+function substituteMacros(text) {
+    const context = getContext();
+
+    try {
+        if (typeof context?.substituteParams === "function") {
+            return context.substituteParams(text);
+        }
+    } catch (error) {
+        console.warn(`${LOG_PREFIX} 매크로 치환 실패:`, error);
+    }
+
+    return text
+        .replace(/\{\{char\}\}/gi, () => context?.name2 || "")
+        .replace(/\{\{user\}\}/gi, () => context?.name1 || "");
+}
+
+// 실제로 들어갈 프롬프트 목록 (주입과 미리보기가 함께 쓴다)
+function buildInjections() {
     const settings = getSettings();
-
-    if (!settings.extensionEnabled) {
-        return;
-    }
-
-    const messages = eventData.chat || eventData.messages;
-
-    if (!messages || !Array.isArray(messages)) {
-        return;
-    }
-
     const templates = normalizeDirectionPromptObject(settings.directionPrompt);
     const injections = [];
 
@@ -2672,19 +2910,99 @@ function injectDirectionPrompt(eventData) {
             return;
         }
 
-        const processedPrompt = template
-            .replace(/\{\{direction\}\}/g, () => value.content.trim())
-            .replace(/\{\{char\}\}/g, "")
-            .replace(/\{\{user\}\}/g, "");
+        const rawContent = value.content.trim();
+        const processedPrompt = substituteMacros(template.replace(/\{\{direction\}\}/g, () => rawContent));
 
         injections.push({
+            scope,
+            rawContent,
             depth: getScopeDepth(scope),
-            message: { role: "system", content: processedPrompt },
+            content: processedPrompt,
         });
     });
 
+    return injections;
+}
+
+// ── 채팅 칸 1회용 모드 ──
+// 채팅 칸 내용이 한 번 응답에 쓰이면, 다음 "새" 생성(보내기)이 시작될 때 비운다.
+// 스와이프·재생성·이어쓰기는 같은 턴이라 그대로 둔다. 지운 내용은 ←로 되살릴 수 있다.
+const ONE_SHOT_CONSUMING_TYPES = new Set(["normal", "swipe", "regenerate", "continue"]);
+let currentGenerationType = "normal";
+
+function clearScopeContent(scope) {
+    const scoped = ensureScopedSettings(scope);
+    if (!scoped) return false;
+
+    const value = sanitizePlaceholderValue(scoped.direction);
+    value.entries.push("");
+    capEntries(value.entries);
+    value.activeIndex = value.entries.length - 1;
+    value.content = "";
+    scoped.direction = sanitizePlaceholderValue(value);
+    return true;
+}
+
+function handleGenerationStarted(type, _options, dryRun) {
+    if (dryRun) return;
+
+    currentGenerationType = type || "normal";
+
+    if (currentGenerationType !== "normal") return;
+
+    const meta = getChatMeta(false);
+    if (!meta || typeof meta.chatUsed !== "string") return;
+
+    const used = meta.chatUsed;
+    delete meta.chatUsed;
+    metaDirty = true;
+
+    const state = getScopedPlaceholder("chat", "direction");
+
+    // 쓰인 뒤에 직접 고쳤다면 새 지시로 보고 남긴다
+    if (getSettings().chatOneShot && state && state.content.trim() && state.content === used) {
+        clearScopeContent("chat");
+        applyAllPlaceholders();
+        refreshPopupIfOpened();
+    }
+
+    saveAll();
+}
+
+function markChatDirectionUsed(injections) {
+    if (!getSettings().chatOneShot || !ONE_SHOT_CONSUMING_TYPES.has(currentGenerationType)) return;
+    if (!injections.some((item) => item.scope === "chat")) return;
+
+    const state = getScopedPlaceholder("chat", "direction");
+    const meta = state ? getChatMeta(true) : null;
+
+    if (meta && meta.chatUsed !== state.content) {
+        meta.chatUsed = state.content;
+        saveAll();
+    }
+}
+
+function injectDirectionPrompt(eventData) {
+    const settings = getSettings();
+
+    if (!settings.extensionEnabled) {
+        return;
+    }
+
+    const messages = eventData.chat || eventData.messages;
+
+    if (!messages || !Array.isArray(messages)) {
+        return;
+    }
+
+    const injections = buildInjections();
+
     if (injections.length === 0) {
         return;
+    }
+
+    if (!eventData.dryRun) {
+        markChatDirectionUsed(injections);
     }
 
     // 깊은 것(앞쪽)부터 삽입하고, 이미 끼운 개수만큼 인덱스를 보정한다
@@ -2692,12 +3010,89 @@ function injectDirectionPrompt(eventData) {
     let inserted = 0;
 
     injections
+        .slice()
         .sort((a, b) => b.depth - a.depth)
-        .forEach(({ depth, message }) => {
+        .forEach(({ depth, content }) => {
             const index = Math.max(originalLength - depth, 0) + inserted;
-            messages.splice(index, 0, message);
+            messages.splice(index, 0, { role: "system", content });
             inserted += 1;
         });
+}
+
+// ── 프롬프트 미리보기 (팝업 제목 꾹 누르기) ──
+const SCOPE_DISPLAY_NAMES = {
+    global: "📜 규칙",
+    au: "🌐 AU",
+    char: "🎭 캐릭터",
+    plotMain: "📖 큰 줄거리",
+    plotNext: "🎬 작은 줄거리",
+    chat: "🗨️ 채팅",
+};
+
+async function countTokens(text) {
+    const context = getContext();
+
+    try {
+        if (typeof context?.getTokenCountAsync === "function") {
+            return { count: await context.getTokenCountAsync(text), estimated: false };
+        }
+
+        if (typeof context?.getTokenCount === "function") {
+            return { count: context.getTokenCount(text), estimated: false };
+        }
+    } catch (error) {
+        console.warn(`${LOG_PREFIX} 토큰 계산 실패:`, error);
+    }
+
+    return { count: Math.ceil(text.length / 3), estimated: true };
+}
+
+async function showPromptPreview() {
+    const settings = getSettings();
+    // 고치는 중인 내용도 바로 보이게 먼저 반영
+    if (compactUIApplyDebounceTimer) {
+        commitDirectionContentNow(getPopupCurrentPlaceholder());
+    }
+
+    const items = buildInjections().sort((a, b) => b.depth - a.depth);
+    const counts = await Promise.all(items.map((item) => countTokens(item.content)));
+    const total = counts.reduce((sum, item) => sum + item.count, 0);
+    const approx = counts.some((item) => item.estimated) ? "≈" : "";
+
+    const notes = [];
+    if (!settings.extensionEnabled) notes.push("⚠️ 확장이 꺼져 있어서 지금은 아무것도 들어가지 않아요.");
+    if (settings.chatOneShot) notes.push("🗨️ 채팅 칸은 1회용이에요. 응답에 쓰인 뒤 다음 턴에 비워져요.");
+
+    const sections = items.map((item, index) => `
+        <div class="dm-preview--section">
+            <div class="dm-preview--section-head">
+                <span class="dm-preview--section-name">${escapeHtml(SCOPE_DISPLAY_NAMES[item.scope] || item.scope)}</span>
+                <span class="dm-preview--section-meta">Depth ${item.depth} · ${approx}${counts[index].count} 토큰</span>
+            </div>
+            <pre class="dm-preview--section-body">${escapeHtml(item.content)}</pre>
+        </div>`).join("");
+
+    const html = `
+        <div class="dm-preview">
+            <div class="dm-preview--summary">
+                <b>${items.length}개 섹션 · 합계 ${approx}${total} 토큰</b>
+                <span>프롬프트에 들어가는 순서(Depth가 큰 것 = 앞쪽)</span>
+            </div>
+            ${notes.map((note) => `<div class="dm-preview--note">${escapeHtml(note)}</div>`).join("")}
+            ${sections || '<div class="dm-preview--empty">지금 켜져 있고 내용이 있는 칸이 없어요.</div>'}
+        </div>`;
+
+    isNativePopupOpen = true;
+
+    try {
+        if (typeof Popup.show.text === "function") {
+            await Popup.show.text("🪄 프롬프트 미리보기", html, { wide: true, allowVerticalScrolling: true });
+        } else {
+            await Popup.show.confirm("🪄 프롬프트 미리보기", html);
+        }
+    } finally {
+        isNativePopupOpen = false;
+    }
 }
 
 jQuery(async () => {
@@ -2710,6 +3105,10 @@ jQuery(async () => {
 
     eventSource.on(event_types.CHAT_COMPLETION_PROMPT_READY, injectDirectionPrompt);
     eventSource.on(event_types.CHAT_CHANGED, handleContextChanged);
+
+    if (event_types.GENERATION_STARTED) {
+        eventSource.on(event_types.GENERATION_STARTED, handleGenerationStarted);
+    }
 
     if (event_types.MESSAGE_SENT) {
         eventSource.on(event_types.MESSAGE_SENT, handleMessageSent);

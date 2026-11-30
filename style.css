@@ -709,3 +709,74 @@
     flex-shrink: 0;
     white-space: nowrap;
 }
+
+/* ── 설정 패널 보조 설명 ── */
+.dm-setting-hint {
+    display: block;
+    opacity: 0.7;
+    margin: 2px 0 0 26px;
+}
+
+/* ── 프롬프트 미리보기 (제목 꾹 누르기) ── */
+.dm-compact--title {
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.dm-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    text-align: left;
+}
+
+.dm-preview--summary {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.dm-preview--summary span,
+.dm-preview--note,
+.dm-preview--empty {
+    opacity: 0.75;
+    font-size: 0.9em;
+}
+
+.dm-preview--section {
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.dm-preview--section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    background: var(--black30a, rgba(0, 0, 0, 0.3));
+}
+
+.dm-preview--section-name {
+    font-weight: bold;
+}
+
+.dm-preview--section-meta {
+    font-size: 0.85em;
+    opacity: 0.8;
+    white-space: nowrap;
+}
+
+.dm-preview--section-body {
+    margin: 0;
+    padding: 6px 8px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: inherit;
+    font-size: 0.9em;
+    max-height: 40vh;
+    overflow-y: auto;
+}
