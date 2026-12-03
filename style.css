@@ -953,3 +953,16 @@
 .dm-compact--scope-btn[data-dm-hidden="true"] {
     display: none !important;
 }
+
+/* ── 설정: 실리태번 기본 입력칸 숨기기 ── */
+body.dm-hide-send-input #nonQRFormItems #send_textarea {
+    visibility: hidden !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    max-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+}
