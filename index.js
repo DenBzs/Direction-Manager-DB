@@ -243,6 +243,7 @@ const defaultSettings = {
     lastScope: "chat",
     userSendMode: false,
     chatOneShot: false,
+    hideSendInput: false,
     visibleTabs: { global: true, au: true, char: true, plot: true, chat: true },
     buttonIcon: DEFAULT_BUTTON_ICON,
     wiScanTabs: { global: false, au: false, char: true, plot: true, chat: true },
@@ -431,7 +432,7 @@ function navigateHistory(direction) {
 }
 // ── 채팅탭 길게 누르기: user 전송 모드 ──
 // 채팅탭을 꾹 누르면 팝업 입력칸이 "user로 보낼 메시지" 입력칸으로 바뀐다.
-// 입력한 내용은 실제 채팅 입력칸(#send_textarea)에 그대로 들어가고, 전송은 원래 있던 보내기 버튼으로 한다.
+// 입력한 내용은 확장 안에 따로 들고 있다가, 원래 있던 보내기 버튼을 누르는 순간 채팅 입력칸(#send_textarea)에 옮겨 보낸다.
 const USER_SEND_LONG_PRESS_MS = 500;
 const CHAT_TAB_HTML = '<span class="dm-compact--scope-emoji">🗨️</span>채팅';
 const USER_TAB_HTML = '<span class="dm-compact--scope-emoji">✨</span>user';
@@ -907,6 +908,7 @@ function normalizeSettings() {
     settings.lastScope = SCOPE_ORDER.includes(settings.lastScope) ? settings.lastScope : "chat";
     settings.userSendMode = Boolean(settings.userSendMode);
     settings.chatOneShot = Boolean(settings.chatOneShot);
+    settings.hideSendInput = Boolean(settings.hideSendInput);
     const visible = settings.visibleTabs && typeof settings.visibleTabs === "object" ? settings.visibleTabs : {};
     settings.visibleTabs = {};
     TAB_ORDER.forEach((tab) => {
@@ -1912,7 +1914,7 @@ function syncPopupByCurrentState() {
         compactUIPopup
             .find(".dm-compact--textarea-main")
             .attr("data-scope", "")
-            .val(getSendInput())
+            .val(getUserDraft())
             .prop("disabled", false);
     }
 
@@ -1970,15 +1972,57 @@ function setUserSendMode(value) {
     saveAll();
 }
 
-// 숨겨 둔 채팅 입력칸(#send_textarea)에 값을 넣는다.
-// input 이벤트는 일부러 보내지 않는다: 자동 높이 조절이 돌면 폭 0인 입력칸이 글자 수만큼 길어져 하단 입력줄이 늘어난다.
-function setSendInput(value) {
-    $("#send_textarea").val(value);
+// ── 실리태번 기본 입력칸 숨기기 (설정, 기본 꺼짐) ──
+// 꺼짐: 예전과 같다. user 탭에 쓰는 글이 채팅 입력칸(#send_textarea)에 그대로 들어간다.
+// 켜짐: 확장이 입력칸을 숨기고, user 탭 글은 확장 안에 들고 있다가 보내기 버튼을 누르는 순간에만 입력칸으로 옮긴다.
+//       (숨긴 입력칸에 글이 들어가면 내용만큼 키가 커져서 하단바가 같이 늘어나기 때문)
+let userDraft = "";
+
+function isSendInputHidden() {
+    return getSettings().hideSendInput === true;
+}
+
+function applySendInputVisibility() {
+    document.body.classList.toggle("dm-hide-send-input", isSendInputHidden());
 }
 
 function getSendInput() {
     return String($("#send_textarea").val() ?? "");
 }
+
+// 입력칸 숨김 모드에서는 확장이 들고 있는 글, 아니면 입력칸 그 자체
+function getUserDraft() {
+    return isSendInputHidden() ? (userDraft || getSendInput()) : getSendInput();
+}
+
+// user 탭에 쓴 글을 저장한다
+function setUserDraft(value) {
+    if (!isSendInputHidden()) {
+        // input 이벤트는 일부러 보내지 않는다 (예전 동작 그대로)
+        $("#send_textarea").val(value);
+        return;
+    }
+
+    userDraft = value;
+
+    // 입력칸에 남아 있던 글은 user 탭으로 넘어왔으니 비우고, 높이도 원래대로 돌려놓는다
+    if (getSendInput()) $("#send_textarea").val("").trigger("input");
+}
+
+// 보내기 버튼을 누르는 순간(실리태번이 입력칸을 읽기 직전, 캡처 단계)에 user 탭 글을 입력칸으로 옮긴다.
+// input 이벤트는 보내지 않는다: 입력칸 높이가 바뀌지 않게. 실리태번은 보내고 나서 입력칸을 비운다.
+function handleSendButtonCapture(e) {
+    if (!e.isTrusted || !userSendMode || !isSendInputHidden() || !userDraft.trim()) return;
+    if (!(e.target instanceof Element) || !e.target.closest("#send_but")) return;
+
+    const sendTextarea = document.getElementById("send_textarea");
+    if (!sendTextarea || sendTextarea.value.trim()) return;
+
+    sendTextarea.value = userDraft;
+    userDraft = "";
+}
+
+document.addEventListener("click", handleSendButtonCapture, true);
 
 function applyChatTabLabel(btn, toUser) {
     btn.attr("data-mode", toUser ? "user" : "chat")
@@ -2460,7 +2504,7 @@ function setupCompactUIEventListeners() {
     bindTapAction(".dm-compact--clear", function () {
         if (isUserView()) {
             getScopeTextarea(currentScope).val("");
-            setSendInput("");
+            setUserDraft("");
             return;
         }
 
@@ -2497,9 +2541,9 @@ function setupCompactUIEventListeners() {
     });
 
     compactUIPopup.find(".dm-compact--textarea").on("input", function () {
-        // user 전송 탭: 전개지시에는 저장하지 않고, 채팅 입력칸에만 그대로 옮긴다
+        // user 전송 탭: 전개지시에는 저장하지 않는다
         if (isUserView()) {
-            setSendInput(String($(this).val()));
+            setUserDraft(String($(this).val()));
             return;
         }
 
@@ -2836,6 +2880,7 @@ function updateExtensionMenuUI() {
 
     $("#direction_manager_enabled").prop("checked", settings.extensionEnabled);
     $("#direction_chat_oneshot").prop("checked", settings.chatOneShot);
+    $("#direction_hide_send_input").prop("checked", settings.hideSendInput);
     renderIconChoices();
     TAB_ORDER.forEach((tab) => {
         $(`#direction_wi_scan_${tab}`).prop("checked", isWorldInfoScanTab(tab));
@@ -3096,6 +3141,21 @@ function setupExtensionMenuEventHandlers() {
         settings.popupLineHeight = defaultSettings.popupLineHeight;
         applyPopupTypography();
         updateExtensionMenuUI();
+        saveAll();
+    });
+
+    $("#direction_hide_send_input").on("change", function () {
+        const on = $(this).is(":checked");
+
+        // 끌 때 확장이 들고 있던 글은 다시 입력칸으로 돌려준다
+        if (!on && userDraft && !getSendInput()) {
+            $("#send_textarea").val(userDraft);
+        }
+        userDraft = "";
+
+        getSettings().hideSendInput = on;
+        applySendInputVisibility();
+        refreshPopupIfOpened();
         saveAll();
     });
 
@@ -3469,6 +3529,7 @@ async function showPromptPreview() {
 
 jQuery(async () => {
     await loadSettings();
+    applySendInputVisibility();
     applyAllPlaceholders();
 
     await initializeExtensionMenu();

@@ -26,7 +26,7 @@
                 <div class="dm-guide-title">꾹 누르기</div>
                 <ul>
                     <li>팝업 <b>제목</b> 꾹 → 실제로 들어갈 <b>프롬프트 미리보기</b> (섹션별 토큰 수 포함)</li>
-                    <li><b>🗨️ 채팅 탭</b> 꾹 → <b>✨user 전송 모드</b>. 팝업에서 쓴 글이 채팅 입력칸으로 들어가요. 다시 꾹 누르면 돌아와요</li>
+                    <li><b>🗨️ 채팅 탭</b> 꾹 → <b>✨user 전송 모드</b>. 팝업에서 쓴 글을 원래 보내기 버튼으로 user 메시지로 보내요. 다시 꾹 누르면 돌아와요</li>
                 </ul>
 
                 <div class="dm-guide-title">팝업 버튼</div>
@@ -58,6 +58,11 @@
                 <span>🗨️ 채팅 칸 1회용 (응답 받으면 자동으로 비우기)</span>
             </label>
             <small class="dm-setting-hint">휴지통 버튼을 대신 눌러 줘요. 지운 내용은 팝업의 ←로 되살릴 수 있어요.</small>
+            <label class="checkbox_label" for="direction_hide_send_input">
+                <input type="checkbox" id="direction_hide_send_input" class="checkbox">
+                <span>⌨️ 실리태번 기본 입력칸 숨기기</span>
+            </label>
+            <small class="dm-setting-hint">켜면 하단 입력칸이 사라지고, 글은 팝업의 ✨user 탭(🗨️ 채팅 탭 꾹)에서 써서 원래 보내기 버튼으로 보내요. 입력칸 숨기는 CSS를 따로 넣지 않아도 되고, 글을 써도 하단바가 늘어나지 않아요.</small>
 
             <div class="dm-subtitle">보이는 탭</div>
             <div class="dm-tab-visibility">
