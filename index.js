@@ -431,7 +431,7 @@ function navigateHistory(direction) {
 }
 // ── 채팅탭 길게 누르기: user 전송 모드 ──
 // 채팅탭을 꾹 누르면 팝업 입력칸이 "user로 보낼 메시지" 입력칸으로 바뀐다.
-// 입력한 내용은 실제 채팅 입력칸(#send_textarea)에 그대로 들어가고, 전송은 원래 있던 보내기 버튼으로 한다.
+// 입력한 내용은 확장 안에 따로 들고 있다가, 원래 있던 보내기 버튼을 누르는 순간 채팅 입력칸(#send_textarea)에 옮겨 보낸다.
 const USER_SEND_LONG_PRESS_MS = 500;
 const CHAT_TAB_HTML = '<span class="dm-compact--scope-emoji">🗨️</span>채팅';
 const USER_TAB_HTML = '<span class="dm-compact--scope-emoji">✨</span>user';
@@ -1912,7 +1912,7 @@ function syncPopupByCurrentState() {
         compactUIPopup
             .find(".dm-compact--textarea-main")
             .attr("data-scope", "")
-            .val(getSendInput())
+            .val(getUserDraft())
             .prop("disabled", false);
     }
 
@@ -1970,15 +1970,33 @@ function setUserSendMode(value) {
     saveAll();
 }
 
-// 숨겨 둔 채팅 입력칸(#send_textarea)에 값을 넣는다.
-// input 이벤트는 일부러 보내지 않는다: 자동 높이 조절이 돌면 폭 0인 입력칸이 글자 수만큼 길어져 하단 입력줄이 늘어난다.
-function setSendInput(value) {
-    $("#send_textarea").val(value);
-}
+// user 탭에 쓰는 글. 쓰는 동안에는 채팅 입력칸(#send_textarea)을 건드리지 않는다.
+// 숨겨 둔 입력칸에 글이 들어가면 내용만큼 키가 커져서 하단바가 같이 늘어나기 때문이다.
+let userDraft = "";
 
 function getSendInput() {
     return String($("#send_textarea").val() ?? "");
 }
+
+// 채팅 입력칸에 이미 글이 있으면(예전 버전에서 넣어 둔 것 등) 그것부터 이어서 쓴다
+function getUserDraft() {
+    return userDraft || getSendInput();
+}
+
+// 보내기 버튼을 누르는 순간(실리태번이 입력칸을 읽기 직전, 캡처 단계)에 user 탭 글을 입력칸으로 옮긴다.
+// input 이벤트는 보내지 않는다: 입력칸 높이가 바뀌지 않게. 실리태번은 보내고 나서 입력칸을 비운다.
+function handleSendButtonCapture(e) {
+    if (!e.isTrusted || !userSendMode || !userDraft.trim()) return;
+    if (!(e.target instanceof Element) || !e.target.closest("#send_but")) return;
+
+    const sendTextarea = document.getElementById("send_textarea");
+    if (!sendTextarea || sendTextarea.value.trim()) return;
+
+    sendTextarea.value = userDraft;
+    userDraft = "";
+}
+
+document.addEventListener("click", handleSendButtonCapture, true);
 
 function applyChatTabLabel(btn, toUser) {
     btn.attr("data-mode", toUser ? "user" : "chat")
@@ -2460,7 +2478,8 @@ function setupCompactUIEventListeners() {
     bindTapAction(".dm-compact--clear", function () {
         if (isUserView()) {
             getScopeTextarea(currentScope).val("");
-            setSendInput("");
+            userDraft = "";
+            if (getSendInput()) $("#send_textarea").val("").trigger("input");
             return;
         }
 
@@ -2497,9 +2516,10 @@ function setupCompactUIEventListeners() {
     });
 
     compactUIPopup.find(".dm-compact--textarea").on("input", function () {
-        // user 전송 탭: 전개지시에는 저장하지 않고, 채팅 입력칸에만 그대로 옮긴다
+        // user 전송 탭: 전개지시에는 저장하지 않고, 보낼 때까지 확장 안에 들고 있는다
         if (isUserView()) {
-            setSendInput(String($(this).val()));
+            userDraft = String($(this).val());
+            if (getSendInput()) $("#send_textarea").val("").trigger("input");
             return;
         }
 
