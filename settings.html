@@ -28,12 +28,14 @@
                     <li>팝업 <b>제목</b> 꾹 → 실제로 들어갈 <b>프롬프트 미리보기</b> (섹션별 토큰 수 포함)</li>
                     <li><b>🗨️ 채팅 탭</b> 꾹 → <b>✨user 전송 모드</b>. 팝업에서 쓴 글을 원래 보내기 버튼으로 user 메시지로 보내요. 다시 꾹 누르면 돌아와요</li>
                 </ul>
+                <p class="dm-guide-sub">채팅 칸과 user 칸 중 안 보이는 쪽에 내용이 있으면 탭 모서리에 작은 점이 떠요.</p>
 
                 <div class="dm-guide-title">팝업 버튼</div>
                 <ul>
                     <li><b>맨 위 체크</b>: 이 탭 켜기/끄기. 꺼진 탭은 프롬프트에 들어가지 않아요</li>
                     <li><b>← →</b>: 이전 내용 다시 보기 (최대 5개). 지운 내용도 여기서 되살려요</li>
                     <li><i class="fa-solid fa-eraser"></i>: 내용 지우기</li>
+                    <li><b>왼쪽 위 모서리</b> 끌기: 팝업 크기 조절 (모든 탭 같은 크기). PC는 맨 윗줄 빈 곳을 끌어 위치도 옮겨요</li>
                 </ul>
 
                 <div class="dm-guide-title">프리셋 (규칙·AU 탭)</div>
@@ -62,7 +64,7 @@
                 <input type="checkbox" id="direction_hide_send_input" class="checkbox">
                 <span>⌨️ 실리태번 기본 입력칸 숨기기</span>
             </label>
-            <small class="dm-setting-hint">켜면 하단 입력칸이 사라지고, 글은 팝업의 ✨user 탭(🗨️ 채팅 탭 꾹)에서 써서 원래 보내기 버튼으로 보내요. 입력칸 숨기는 CSS를 따로 넣지 않아도 되고, 글을 써도 하단바가 늘어나지 않아요.</small>
+            <small class="dm-setting-hint">켜면 하단 입력칸이 사라지고, 글은 팝업의 ✨user 탭(🗨️ 채팅 탭 꾹)에서 써서 원래 보내기 버튼으로 보내요.</small>
 
             <div class="dm-subtitle">보이는 탭</div>
             <div class="dm-tab-visibility">
@@ -101,6 +103,12 @@
             <div class="dm-range-row">
                 <small class="dm-setting-hint dm-setting-hint--flush flex1">팝업을 열어 둔 채로 움직이면 바로 보여요.</small>
                 <button id="direction_popup_text_reset" type="button" class="menu_button" title="글씨 크기·줄 간격을 기본값으로">기본값</button>
+            </div>
+
+            <div class="dm-subtitle">팝업 크기·위치</div>
+            <div class="dm-range-row">
+                <small class="dm-setting-hint dm-setting-hint--flush flex1">팝업 왼쪽 위 모서리를 끌면 크기가, PC에서는 팝업 맨 윗줄 빈 곳을 끌면 위치가 바뀌어요. 폰과 PC는 따로 기억해요.</small>
+                <button id="direction_popup_layout_reset" type="button" class="menu_button" title="팝업 크기·위치를 기본값으로 (폰·PC 모두)">기본값</button>
             </div>
         </div>
 

@@ -51,8 +51,62 @@
 }
 
 /* 키보드가 화면 위에 덮인 동안: 팝업만 키보드 위로 올린다 (크기는 그대로, 자리가 모자랄 때만 줄어듦) */
+/* --dm-dx/--dm-dy: PC에서 끌어서 옮긴 거리 (폰은 늘 0) */
 .dm-compact--popup {
-    transform: translateY(calc(-1 * var(--dm-lift, 0px)));
+    transform: translate(var(--dm-dx, 0px), calc(var(--dm-dy, 0px) - var(--dm-lift, 0px)));
+}
+
+/* 크기·위치를 끄는 동안은 애니메이션 없이 바로 따라온다 */
+.dm-compact--popup.dm-compact--dragging {
+    transition: none !important;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* 크기 조절 손잡이: 왼쪽 위 모서리 */
+.dm-compact--resize-handle {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 16px;
+    height: 16px;
+    z-index: 2;
+    cursor: nwse-resize;
+    touch-action: none;
+}
+
+.dm-compact--resize-handle::before {
+    content: "";
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    width: 6px;
+    height: 6px;
+    border-top: 2px solid var(--SmartThemeBodyColor);
+    border-left: 2px solid var(--SmartThemeBodyColor);
+    border-top-left-radius: 3px;
+    opacity: 0.35;
+}
+
+.dm-compact--resize-handle:hover::before,
+.dm-compact--popup.dm-compact--dragging .dm-compact--resize-handle::before {
+    opacity: 0.8;
+}
+
+/* 키보드가 열린 동안은 키보드 처리와 겹치지 않게 크기 조절을 쉰다 */
+.dm-compact--popup.dm-compact--kb .dm-compact--resize-handle {
+    display: none;
+}
+
+/* PC: 헤더 빈 곳을 끌어 옮길 수 있다 */
+@media (hover: hover) and (pointer: fine) {
+    .dm-compact--header {
+        cursor: move;
+    }
+
+    .dm-compact--title {
+        cursor: default;
+    }
 }
 
 .dm-compact--popup.dm-compact--kb {
@@ -193,7 +247,20 @@
 
 /* 채팅탭: 꾹 눌러 user 전송 모드로 바뀔 때 휘릭 뒤집히는 효과 */
 .dm-compact--scope-btn[data-tab="chat"] {
+    position: relative;
     transition: transform 130ms ease;
+}
+
+/* 채팅탭 ↔ user탭: 안 보이는 쪽에 내용이 있다는 표시 */
+.dm-compact--scope-btn--other::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background-color: var(--SmartThemeQuoteColor);
 }
 
 .dm-compact--scope-btn.dm-compact--flip-out {
@@ -280,7 +347,7 @@
     color: var(--SmartThemeBodyColor);
     font-family: inherit;
     font-size: calc(var(--mainFontSize) * var(--dm-font-scale, 1));
-    resize: vertical;
+    resize: none;
     box-sizing: border-box;
     transition: background-color 0.2s ease, border-color 0.2s ease;
     line-height: var(--dm-line-height, 1.25);
@@ -361,8 +428,14 @@
     }
 
     .dm-compact--header {
-        padding: 4px 6px;
+        padding: 4px 6px 4px 20px;
         gap: 4px;
+    }
+
+    /* 손가락으로 잡기 쉽게 손잡이를 조금 키우고, 그만큼 헤더 왼쪽을 비워 둔다 */
+    .dm-compact--resize-handle {
+        width: 20px;
+        height: 20px;
     }
 
     .dm-compact--nav,
