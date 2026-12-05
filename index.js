@@ -263,15 +263,9 @@ const defaultSettings = {
 };
 
 let currentScope = "chat";
-function textareaHeightGroup(scope) {
-    if (usesFreeSize(scope)) return "chat";
-    if (scopeToTab(scope) === "plot") return "plot";
-    return "shared";
-}
-let compactUITextareaHeights = { shared: "", chat: "" };
-let chatHeightIsCustom = false;
-let resizeCandidateHeight = null;
 let cachedPresetRowHeight = 0;
+// 입력칸 최대 높이 (화면 크기 기준). 크기 조절 때 모든 탭이 같은 크기로 들어가게 이 안에서만 키운다
+let textareaHeightCapPx = 0;
 
 function getScopeTextarea(scope) {
     if (!compactUIPopup) return $();
@@ -315,25 +309,19 @@ function restoreTextareaHeightForCurrentScope() {
 
     if (!textarea.length) return;
 
-    const sharedPx = parseFloat(compactUITextareaHeights.shared || defaultTextareaHeightPx())
-        || parseFloat(defaultTextareaHeightPx());
+    const sharedPx = getPopupTextareaPx();
 
     if (isPlot) {
-        const total = Math.max(110, Math.round(sharedPx + cachedPresetRowHeight - PLOT_CHROME_PX));
-        const mainPx = Math.round(total * PLOT_MAIN_HEIGHT_RATIO);
+        const total = Math.max(PLOT_TEXTAREA_MIN_PX * 2, Math.round(sharedPx + cachedPresetRowHeight - PLOT_CHROME_PX));
+        const mainPx = Math.max(PLOT_TEXTAREA_MIN_PX, Math.round(total * PLOT_MAIN_HEIGHT_RATIO));
         textarea[0].style.height = `${mainPx}px`;
         getScopeTextarea("plotNext")[0].style.height = `${total - mainPx}px`;
         return;
     }
 
-    // user 전송 탭은 크기 조절을 막고 항상 다른 탭과 같은 높이로 맞춘다
-    if (isUserView() || (usesFreeSize(currentScope) && !chatHeightIsCustom)) {
-        textarea[0].style.height = `${Math.round(sharedPx + cachedPresetRowHeight)}px`;
-        return;
-    }
-
-    const group = textareaHeightGroup(currentScope);
-    textarea[0].style.height = compactUITextareaHeights[group] || defaultTextareaHeightPx();
+    // 프리셋 줄이 없는 탭은 그만큼 입력칸을 키워서, 어느 탭이든 팝업 크기가 같다
+    const presetRowPx = isUserView() || usesFreeSize(currentScope) ? cachedPresetRowHeight : 0;
+    textarea[0].style.height = `${Math.round(sharedPx + presetRowPx)}px`;
 }
 
 function applyTextareaHeightCap() {
@@ -357,6 +345,165 @@ function applyTextareaHeightCap() {
     const maxTextareaHeight = Math.max(110, Math.round(viewportBudget - chromeHeight));
 
     textarea.css("max-height", `${maxTextareaHeight}px`);
+    textareaHeightCapPx = maxTextareaHeight;
+}
+
+// ── 팝업 크기·위치 (모서리 손잡이로 크기, PC에서는 헤더 빈칸을 끌어 위치) ──
+// 폰과 PC는 따로 기억한다 (같은 실리태번을 둘 다에서 쓰면 설정 파일이 하나라서)
+// 크기는 팝업 너비 + 입력칸 기본 높이 하나로만 저장해서 모든 탭이 같은 크기가 된다
+const POPUP_MIN_WIDTH_PX = 260;
+// style.css의 입력칸 최소 높이 (기본 90px, 줄거리 두 칸은 각 44px)
+const TEXTAREA_MIN_PX = 90;
+const PLOT_TEXTAREA_MIN_PX = 44;
+
+// 이보다 작게 줄이면 탭마다 최소 높이에 걸리는 곳이 달라져 크기가 어긋난다
+function minPopupTextareaPx() {
+    return Math.max(TEXTAREA_MIN_PX, PLOT_TEXTAREA_MIN_PX * 2 + PLOT_CHROME_PX - cachedPresetRowHeight);
+}
+
+function isPointerDevice() {
+    return window.matchMedia?.("(hover: hover) and (pointer: fine)").matches === true;
+}
+
+function getPopupLayout() {
+    const all = getSettings().popupLayout;
+    const layout = all && typeof all === "object" ? all[isPointerDevice() ? "pc" : "mobile"] : null;
+    return layout && typeof layout === "object" ? layout : {};
+}
+
+function updatePopupLayout(patch) {
+    const settings = getSettings();
+    if (!settings.popupLayout || typeof settings.popupLayout !== "object") settings.popupLayout = {};
+    settings.popupLayout[isPointerDevice() ? "pc" : "mobile"] = { ...getPopupLayout(), ...patch };
+}
+
+function savePopupLayout(patch) {
+    updatePopupLayout(patch);
+    saveAll();
+}
+
+function getPopupTextareaPx() {
+    const saved = Number(getPopupLayout().textareaPx);
+    return Number.isFinite(saved) && saved > 0
+        ? Math.max(minPopupTextareaPx(), saved)
+        : parseFloat(defaultTextareaHeightPx());
+}
+
+// 지금 크기에서 팝업이 화면 밖으로 나가지 않는 이동 거리 (팝업 기본 자리 = 입력줄 위 오른쪽 기준)
+function clampPopupOffset(dx, dy) {
+    const el = compactUIPopup[0];
+    const anchor = el.parentElement.getBoundingClientRect();
+    const left = anchor.right - el.offsetWidth;
+    const top = anchor.top - el.offsetHeight;
+
+    return {
+        dx: Math.round(Math.min(Math.max(dx, -left), window.innerWidth - anchor.right)),
+        dy: Math.round(Math.min(Math.max(dy, -top), window.innerHeight - anchor.top)),
+    };
+}
+
+function setPopupOffset(dx, dy) {
+    const el = compactUIPopup[0];
+
+    if (!dx && !dy) {
+        el.style.removeProperty("--dm-dx");
+        el.style.removeProperty("--dm-dy");
+        return;
+    }
+
+    el.style.setProperty("--dm-dx", `${dx}px`);
+    el.style.setProperty("--dm-dy", `${dy}px`);
+}
+
+// 저장된 너비·위치를 팝업에 적용한다 (입력칸 높이는 restoreTextareaHeightForCurrentScope가 맡는다)
+function applyPopupLayout() {
+    if (!compactUIPopup) return;
+
+    const layout = getPopupLayout();
+    const width = Number(layout.width);
+    const el = compactUIPopup[0];
+
+    if (Number.isFinite(width) && width > 0) el.style.width = `${Math.max(POPUP_MIN_WIDTH_PX, width)}px`;
+    else el.style.removeProperty("width");
+
+    // 위치 이동은 PC에서만. 폰은 늘 입력줄 바로 위 (키보드 처리와 겹치지 않게)
+    const offset = isPointerDevice()
+        ? clampPopupOffset(Number(layout.dx) || 0, Number(layout.dy) || 0)
+        : { dx: 0, dy: 0 };
+    setPopupOffset(offset.dx, offset.dy);
+}
+
+// 팝업을 끌어서 옮긴다 (PC만, 헤더의 빈 곳)
+function startPopupMove(e) {
+    const layout = getPopupLayout();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startDx = Number(layout.dx) || 0;
+    const startDy = Number(layout.dy) || 0;
+    let offset = { dx: startDx, dy: startDy };
+
+    trackPointerDrag(e, (ev) => {
+        offset = clampPopupOffset(startDx + ev.clientX - startX, startDy + ev.clientY - startY);
+        setPopupOffset(offset.dx, offset.dy);
+    }, () => savePopupLayout(offset));
+}
+
+// 왼쪽 위 모서리 손잡이로 크기를 바꾼다. 팝업은 오른쪽 아래가 고정이라 위·왼쪽으로 끌면 커진다
+function startPopupResize(e) {
+    const el = compactUIPopup[0];
+    const rect = el.getBoundingClientRect();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startWidth = parseFloat(getComputedStyle(el).width) || el.offsetWidth; // 테두리 뺀 너비 (style.width와 같은 기준)
+    const startPx = getPopupTextareaPx();
+    const maxWidth = Math.min(startWidth + rect.left, window.innerWidth * 0.9);
+    const minPx = minPopupTextareaPx();
+    const maxPx = Math.max(minPx, Math.min(startPx + rect.top - 8, textareaHeightCapPx - cachedPresetRowHeight));
+    let size = { width: startWidth, textareaPx: startPx };
+
+    trackPointerDrag(e, (ev) => {
+        size = {
+            width: Math.round(Math.min(Math.max(startWidth + startX - ev.clientX, POPUP_MIN_WIDTH_PX), maxWidth)),
+            textareaPx: Math.round(Math.min(Math.max(startPx + startY - ev.clientY, minPx), maxPx)),
+        };
+        el.style.width = `${size.width}px`;
+        updatePopupLayout(size);
+        restoreTextareaHeightForCurrentScope();
+    }, () => savePopupLayout(size));
+}
+
+function trackPointerDrag(e, onMove, onEnd) {
+    e.preventDefault();
+    const el = compactUIPopup[0];
+    const target = e.currentTarget;
+    el.classList.add("dm-compact--dragging");
+    target.setPointerCapture?.(e.pointerId);
+
+    const move = (ev) => {
+        if (ev.pointerId === e.pointerId) onMove(ev);
+    };
+    const end = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        target.removeEventListener("pointermove", move);
+        target.removeEventListener("pointerup", end);
+        target.removeEventListener("pointercancel", end);
+        el.classList.remove("dm-compact--dragging");
+        onEnd();
+    };
+
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", end);
+    target.addEventListener("pointercancel", end);
+}
+
+function resetPopupLayout() {
+    delete getSettings().popupLayout;
+    saveAll();
+
+    if (!compactUIPopup) return;
+
+    applyPopupLayout();
+    restoreTextareaHeightForCurrentScope();
 }
 let sessionSnapshot = null;
 
@@ -467,6 +614,8 @@ const META_KEY = extensionName;
 const CHAT_STORES = ["globals", "aus", "chars", "chats", "plotMains", "plotNexts"];
 const SCOPE_STORE = { global: "globals", au: "aus", char: "chars", plotMain: "plotMains", plotNext: "plotNexts", chat: "chats" };
 const META_SAVE_DELAY_MS = 1000;
+// 팝업에 글을 쓰는 중에는 저장(채팅 파일 전체 전송)을 더 모아서 한다. 팝업을 닫을 때·화면을 벗어날 때는 바로 저장한다.
+const META_SAVE_TYPING_DELAY_MS = 3000;
 
 let metaDirty = false;
 let metaSaveTimer = null;
@@ -559,7 +708,7 @@ function flushMetaSave() {
     }
 }
 
-function scheduleMetaSave() {
+function scheduleMetaSave(delay = META_SAVE_DELAY_MS) {
     const md = getChatMetadataObject();
     if (!md) return;
 
@@ -567,17 +716,23 @@ function scheduleMetaSave() {
 
     clearTimeout(metaSaveTimer);
     metaSaveRef = md;
-    metaSaveTimer = setTimeout(flushMetaSave, META_SAVE_DELAY_MS);
+    metaSaveTimer = setTimeout(flushMetaSave, delay);
 }
 
-function saveAll() {
-    saveSettingsDebounced();
+// settings: 실리태번 설정 파일도 저장할지, metaDelay: 채팅 파일 저장을 얼마나 모아서 할지
+function saveAll({ settings = true, metaDelay } = {}) {
+    if (settings) saveSettingsDebounced();
 
     if (metaDirty) {
         metaDirty = false;
-        scheduleMetaSave();
+        scheduleMetaSave(metaDelay);
     }
 }
+
+// 다른 앱으로 넘어가거나 탭을 닫을 때, 모아 두던 채팅 파일 저장을 바로 한다
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushMetaSave();
+});
 
 // 예전 버전(extension_settings에 채팅 키로 저장)의 데이터를 지금 채팅 파일로 옮긴다. 채팅방을 열 때마다 한 번씩.
 function migrateLegacyChatData() {
@@ -1841,6 +1996,12 @@ function updateAppliedIndicator() {
             .toggleClass("dm-compact--scope-btn--on", isOn);
     });
 
+    // 채팅탭 ↔ user탭은 한 버튼의 양면: 안 보이는 쪽에 내용이 있으면 모서리에 작은 점
+    const otherSideHasContent = userSendMode ? activeScopes.has("chat") : getUserDraft().trim() !== "";
+    compactUIPopup
+        .find('.dm-compact--scope-btn[data-tab="chat"]')
+        .toggleClass("dm-compact--scope-btn--other", otherSideHasContent);
+
     refreshHistoryButtons();
 }
 
@@ -2064,10 +2225,6 @@ function toggleUserSendMode() {
     setUserSendMode(!userSendMode);
     flipChatTab(userSendMode);
     switchToTab("chat");
-
-    if (isUserView()) {
-        compactUIPopup.find(".dm-compact--textarea-main").trigger("focus");
-    }
 }
 
 // 탭 전환 (탭 버튼 짧게 누르기)
@@ -2082,13 +2239,6 @@ function switchToTab(nextTab) {
     }
 
     flushHistorySession();
-
-    const outgoingGroup = textareaHeightGroup(currentScope);
-
-    if (outgoingGroup !== "plot") {
-        const outgoingTextarea = getScopeTextarea(currentScope);
-        compactUITextareaHeights[outgoingGroup] = outgoingTextarea.length ? outgoingTextarea[0].style.height : "";
-    }
 
     currentScope = nextScope;
     getSettings().lastScope = nextScope;
@@ -2221,7 +2371,6 @@ function closeCompactUIPopup() {
 
     document.removeEventListener("click", handleOutsideClick, true);
     setKeyboardOverlay(false);
-    $(document).off("mouseup.dmResize touchend.dmResize");
 }
 
 function showCompactUIPopup() {
@@ -2241,6 +2390,7 @@ function showCompactUIPopup() {
 
     const popupHtml = `
         <div class="dm-compact--popup">
+            <div class="dm-compact--resize-handle" title="끌어서 크기 조절"></div>
             <div class="dm-compact--header">
                 <input type="checkbox" class="dm-compact--radio" title="이 범위 켜기/끄기">
                 <div class="dm-compact--title" title="꾹 누르면 프롬프트 미리보기">🪄전개지시M</div>
@@ -2309,9 +2459,11 @@ function showCompactUIPopup() {
     applyPopupTypography();
     syncPopupByCurrentState();
 
+    applyPopupLayout(); // 너비를 먼저 정해야 줄 높이 측정이 맞다
     cachedPresetRowHeight = measurePresetRowHeight();
     restoreTextareaHeightForCurrentScope();
     applyTextareaHeightCap();
+    applyPopupLayout(); // 높이가 정해진 뒤 위치를 화면 안으로 다시 맞춘다
 }
 
 function setupCompactUIEventListeners() {
@@ -2476,29 +2628,15 @@ function setupCompactUIEventListeners() {
         e.preventDefault();
     });
 
-    compactUIPopup.on("mousedown touchstart", ".dm-compact--textarea", function (e) {
-        if (isUserView() || !usesFreeSize(currentScope) || chatHeightIsCustom) {
-            resizeCandidateHeight = null;
-            return;
-        }
+    // 크기 조절: 왼쪽 위 모서리 손잡이 (폰·PC)
+    compactUIPopup.find(".dm-compact--resize-handle").on("pointerdown", (e) => startPopupResize(e.originalEvent));
 
-        const point = (e.originalEvent && e.originalEvent.touches && e.originalEvent.touches[0]) || e.originalEvent || e;
-        const rect = this.getBoundingClientRect();
-        const nearResizeHandle = rect.right - point.clientX <= 20 && rect.bottom - point.clientY <= 20;
-
-        resizeCandidateHeight = nearResizeHandle ? this.style.height : null;
-    });
-
-    $(document).on("mouseup.dmResize touchend.dmResize", () => {
-        if (resizeCandidateHeight === null || !compactUIPopup) return;
-
-        const textarea = compactUIPopup.find(".dm-compact--textarea")[0];
-
-        if (textarea && textarea.style.height !== resizeCandidateHeight) {
-            chatHeightIsCustom = true;
-        }
-
-        resizeCandidateHeight = null;
+    // 위치 이동: 헤더의 빈 곳을 끌기 (PC만)
+    compactUIPopup.find(".dm-compact--header").on("pointerdown", (e) => {
+        const ev = e.originalEvent;
+        if (!isPointerDevice() || ev.button !== 0) return;
+        if (ev.target !== ev.currentTarget && !ev.target.classList.contains("dm-compact--header-spacer")) return;
+        startPopupMove(ev);
     });
 
     bindTapAction(".dm-compact--clear", function () {
@@ -2579,7 +2717,8 @@ function setupCompactUIEventListeners() {
             commitDirectionContentNow(currentPlaceholder);
         }, 250);
 
-        saveAll();
+        // 채팅방이 열려 있으면 쓴 내용은 채팅 파일에만 들어가므로 설정 파일은 저장하지 않는다
+        saveAll({ settings: !getCurrentChatKey(), metaDelay: META_SAVE_TYPING_DELAY_MS });
         schedulePresetControlsRefresh();
     });
 
@@ -3134,6 +3273,8 @@ function setupExtensionMenuEventHandlers() {
         applyPopupTypography();
         saveAll();
     });
+
+    $("#direction_popup_layout_reset").on("click", resetPopupLayout);
 
     $("#direction_popup_text_reset").on("click", function () {
         const settings = getSettings();
