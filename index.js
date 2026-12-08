@@ -244,6 +244,7 @@ const defaultSettings = {
     userSendMode: false,
     chatOneShot: false,
     hideSendInput: false,
+    officialInjection: false,
     visibleTabs: { global: true, au: true, char: true, plot: true, chat: true },
     buttonIcon: DEFAULT_BUTTON_ICON,
     wiScanTabs: { global: false, au: false, char: true, plot: true, chat: true },
@@ -1064,6 +1065,7 @@ function normalizeSettings() {
     settings.userSendMode = Boolean(settings.userSendMode);
     settings.chatOneShot = Boolean(settings.chatOneShot);
     settings.hideSendInput = Boolean(settings.hideSendInput);
+    settings.officialInjection = Boolean(settings.officialInjection);
     const visible = settings.visibleTabs && typeof settings.visibleTabs === "object" ? settings.visibleTabs : {};
     settings.visibleTabs = {};
     TAB_ORDER.forEach((tab) => {
@@ -1550,6 +1552,7 @@ function commitDirectionContentNow(placeholder) {
 function applyPlaceholderToSystem(placeholder) {
     // 확장이 꺼져 있으면 채팅방을 옮기거나 새로고침해도 {{direction}} 매크로를 다시 등록하지 않는다
     updateWorldInfoScan();
+    updateOfficialInjection();
 
     if (!getSettings().extensionEnabled) {
         removePlaceholderFromSystem(placeholder.key);
@@ -1607,6 +1610,46 @@ function updateWorldInfoScan() {
     } catch (error) {
         console.warn(`${LOG_PREFIX} 월드인포 검사용 등록 실패:`, error);
     }
+}
+
+
+// ── 실리태번 공식 방식으로 넣기 (설정, 기본 꺼짐) ──
+// 꺼짐: 실리태번이 프롬프트를 다 만든 뒤 마지막에 직접 끼워 넣는다 (예전 방식, 깊이는 프리셋의 대화 뒤 항목까지 셈).
+// 켜짐: 작가 노트처럼 실리태번 확장 프롬프트(대화 속, 깊이 N)로 등록한다. 딸깍 같은 도구의 목록·캐시 진단에 이름이 보인다.
+//       깊이는 실리태번 기준(채팅 메시지만 셈)이라 같은 숫자라도 자리가 조금 달라질 수 있다.
+const EXTENSION_PROMPT_IN_CHAT = 1;
+const EXTENSION_PROMPT_ROLE_SYSTEM = 0;
+
+function isOfficialInjection() {
+    return getSettings().officialInjection === true;
+}
+
+function officialInjectionKey(scope) {
+    return `${extensionName}-${scope}`;
+}
+
+function updateOfficialInjection() {
+    const context = getContext();
+    if (typeof context?.setExtensionPrompt !== "function") return;
+
+    const on = getSettings().extensionEnabled && isOfficialInjection();
+    // 매크로는 실리태번이 넣을 때 직접 바꾸므로 여기서는 바꾸지 않는다
+    const byScope = new Map((on ? buildInjections({ substitute: false }) : []).map((item) => [item.scope, item]));
+
+    SCOPE_ORDER.forEach((scope) => {
+        const key = officialInjectionKey(scope);
+        const item = byScope.get(scope);
+
+        try {
+            if (item) {
+                context.setExtensionPrompt(key, item.content, EXTENSION_PROMPT_IN_CHAT, item.depth, false, EXTENSION_PROMPT_ROLE_SYSTEM);
+            } else if (context.extensionPrompts?.[key]) {
+                context.setExtensionPrompt(key, "", EXTENSION_PROMPT_IN_CHAT, 0, false, EXTENSION_PROMPT_ROLE_SYSTEM);
+            }
+        } catch (error) {
+            console.warn(`${LOG_PREFIX} 공식 방식 주입 등록 실패:`, error);
+        }
+    });
 }
 
 function registerCustomPlaceholder(key, content) {
@@ -3020,6 +3063,7 @@ function updateExtensionMenuUI() {
     $("#direction_manager_enabled").prop("checked", settings.extensionEnabled);
     $("#direction_chat_oneshot").prop("checked", settings.chatOneShot);
     $("#direction_hide_send_input").prop("checked", settings.hideSendInput);
+    $("#direction_official_injection").prop("checked", settings.officialInjection);
     renderIconChoices();
     TAB_ORDER.forEach((tab) => {
         $(`#direction_wi_scan_${tab}`).prop("checked", isWorldInfoScanTab(tab));
@@ -3285,6 +3329,12 @@ function setupExtensionMenuEventHandlers() {
         saveAll();
     });
 
+    $("#direction_official_injection").on("change", function () {
+        getSettings().officialInjection = $(this).is(":checked");
+        applyAllPlaceholders();
+        saveAll();
+    });
+
     $("#direction_hide_send_input").on("change", function () {
         const on = $(this).is(":checked");
 
@@ -3406,7 +3456,7 @@ function substituteMacros(text) {
 }
 
 // 실제로 들어갈 프롬프트 목록 (주입과 미리보기가 함께 쓴다)
-function buildInjections() {
+function buildInjections({ substitute = true } = {}) {
     const settings = getSettings();
     const templates = normalizeDirectionPromptObject(settings.directionPrompt);
     const injections = [];
@@ -3425,7 +3475,8 @@ function buildInjections() {
         }
 
         const rawContent = value.content.trim();
-        const processedPrompt = substituteMacros(template.replace(/\{\{direction\}\}/g, () => rawContent));
+        const filled = template.replace(/\{\{direction\}\}/g, () => rawContent);
+        const processedPrompt = substitute ? substituteMacros(filled) : filled;
 
         injections.push({
             scope,
@@ -3464,8 +3515,9 @@ function clearScopeContent(scope) {
 }
 
 function handleGenerationStarted(type, _options, dryRun) {
-    // 월드인포 검사는 생성이 시작된 뒤에 돌아가므로, 직전에 한 번 더 최신 내용으로 맞춘다
+    // 월드인포 검사·프롬프트 조립은 생성이 시작된 뒤에 돌아가므로, 직전에 한 번 더 최신 내용으로 맞춘다
     updateWorldInfoScan();
+    updateOfficialInjection();
 
     if (dryRun) return;
 
@@ -3576,6 +3628,11 @@ function injectDirectionPrompt(eventData) {
 
     if (!eventData.dryRun) {
         markChatDirectionUsed(injections);
+    }
+
+    // 공식 방식이면 실리태번이 이미 넣었으므로 여기서는 끼워 넣지 않는다
+    if (isOfficialInjection()) {
+        return;
     }
 
     // 깊은 것(앞쪽)부터 삽입하고, 이미 끼운 개수만큼 인덱스를 보정한다
