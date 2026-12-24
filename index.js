@@ -248,7 +248,6 @@ const defaultSettings = {
     buttonIcon: DEFAULT_BUTTON_ICON,
     wiScanTabs: { global: false, au: false, char: true, plot: true, chat: true },
     backgroundTabs: { global: false, au: false, char: false, plot: false, chat: false },
-    pendingMeta: {},
     popupFontScale: 100,
     popupLineHeight: 1.25,
     dataEpoch: 0,
@@ -621,7 +620,6 @@ const META_SAVE_TYPING_DELAY_MS = 3000;
 
 let metaDirty = false;
 let metaSaveTimer = null;
-let metaSaveRef = null;
 let metaSaveKey = null;
 
 function getChatMetadataObject() {
@@ -685,75 +683,95 @@ function deleteChatEntry(storeKey) {
     if (key && legacy && legacy[key]) delete legacy[key];
 }
 
-// 실리태번은 저장을 요청받고 잠시 뒤에 저장하는데, 그사이 채팅방이 바뀌면 저장을 취소한다.
-// 그래서 저장이 확인될 때까지 설정 쪽(pendingMeta)에 사본을 두고, 그 채팅방을 다시 열 때 되살린다.
-async function flushMetaSave() {
-    if (!metaSaveTimer) return;
+// ── 저장 사본 (이 기기의 localStorage) ──
+// 채팅 파일 저장은 취소되거나(저장 직전에 채팅방이 바뀜) 실패하거나 앱이 꺼져서 못 끝날 수 있는데, 확장은 결과를 알 수 없다.
+// 그래서 고칠 때마다 사본을 바로 남기고, 그 채팅방을 다시 열었을 때 파일에 들어간 것을 확인한 뒤에만 지운다.
+const META_BACKUP_KEY = `${extensionName}-meta-backup`;
+const USER_DRAFT_KEY = `${extensionName}-user-draft`;
+const META_BACKUP_MAX = 30;
 
-    clearTimeout(metaSaveTimer);
-    metaSaveTimer = null;
-
-    const ref = metaSaveRef;
-    const key = metaSaveKey;
-    metaSaveRef = null;
-    metaSaveKey = null;
-
-    const meta = ref[META_KEY];
-    const isSameChat = () => getCurrentChatKey() === key && getChatMetadataObject()?.[META_KEY] === meta;
-    const pending = getSettings().pendingMeta;
-    const backup = meta ? cloneSettings(meta) : null;
-
-    if (backup) pending[key] = backup;
-
-    if (isSameChat()) {
-        const context = getContext();
-
-        try {
-            await (typeof context.saveMetadata === "function" ? context.saveMetadata() : context.saveMetadataDebounced?.());
-
-            if (isSameChat()) {
-                if (pending[key] === backup) delete pending[key];
-                return;
-            }
-        } catch (error) {
-            console.warn(`${LOG_PREFIX} 채팅 메타데이터 저장 실패:`, error);
-        }
+function readStored(key) {
+    try {
+        return JSON.parse(localStorage.getItem(key));
+    } catch {
+        return null;
     }
-
-    saveSettingsDebounced();
 }
 
-// 채팅 파일에 저장되지 못한 사본이 있으면 되살린다. 채팅 파일 쪽이 같거나 더 새것이면 사본을 버린다.
-function restorePendingMeta() {
+function writeStored(key, value) {
+    try {
+        if (value) localStorage.setItem(key, JSON.stringify(value));
+        else localStorage.removeItem(key);
+    } catch (error) {
+        console.warn(`${LOG_PREFIX} 이 기기에 사본을 남기지 못했습니다:`, error);
+    }
+}
+
+function backupMeta(key, meta) {
+    const backups = Object.entries({ ...readStored(META_BACKUP_KEY), [key]: meta })
+        .sort(([, x], [, y]) => (Number(y?.rev) || 0) - (Number(x?.rev) || 0))
+        .slice(0, META_BACKUP_MAX);
+    writeStored(META_BACKUP_KEY, Object.fromEntries(backups));
+}
+
+// 사본이 채팅 파일보다 새것이면 되살리고, 아니면(파일에 잘 저장됨) 버린다
+function restoreMetaBackup() {
     const key = getCurrentChatKey();
     const md = getChatMetadataObject();
-    const pending = getSettings().pendingMeta;
-    const backup = key && md ? pending?.[key] : null;
+    const backups = readStored(META_BACKUP_KEY);
+    const backup = key && md ? backups?.[key] : null;
     if (!backup) return false;
 
-    const epoch = getSettings().dataEpoch || 0;
+    const isStale = (Number(backup.epoch) || 0) < (getSettings().dataEpoch || 0)
+        || (Number(backup.rev) || 0) <= (Number(md[META_KEY]?.rev) || 0);
 
-    if ((Number(backup.epoch) || 0) < epoch || (Number(backup.rev) || 0) <= (Number(md[META_KEY]?.rev) || 0)) {
-        delete pending[key];
-        return true;
+    if (isStale) {
+        // 지금 막 고친 내용을 저장하는 중이면 아직 파일에 들어간 것이 아니다
+        if (!metaSaveTimer) {
+            delete backups[key];
+            writeStored(META_BACKUP_KEY, backups);
+        }
+        return false;
     }
 
-    md[META_KEY] = cloneSettings(backup);
+    md[META_KEY] = backup;
     metaDirty = true;
     console.log(`${LOG_PREFIX} 저장되지 못했던 이 채팅방의 내용을 되살렸습니다.`);
     return true;
 }
 
-function scheduleMetaSave(delay = META_SAVE_DELAY_MS) {
-    const md = getChatMetadataObject();
-    const key = getCurrentChatKey();
-    if (!md || !key) return;
-
-    if (metaSaveTimer && metaSaveKey !== key) flushMetaSave();
+function flushMetaSave() {
+    if (!metaSaveTimer) return;
 
     clearTimeout(metaSaveTimer);
-    if (md[META_KEY]) md[META_KEY].rev = Date.now();
-    metaSaveRef = md;
+    metaSaveTimer = null;
+
+    // 그사이 채팅방이 바뀌었으면 엉뚱한 채팅에 저장하지 않는다. 내용은 사본에 있어서 그 채팅방을 다시 열 때 되살아난다
+    if (getCurrentChatKey() !== metaSaveKey) return;
+
+    const context = getContext();
+
+    try {
+        const result = typeof context.saveMetadata === "function"
+            ? context.saveMetadata()
+            : context.saveMetadataDebounced?.();
+        result?.catch?.((error) => console.warn(`${LOG_PREFIX} 채팅 메타데이터 저장 실패:`, error));
+    } catch (error) {
+        console.warn(`${LOG_PREFIX} 채팅 메타데이터 저장 실패:`, error);
+    }
+}
+
+function scheduleMetaSave(delay = META_SAVE_DELAY_MS) {
+    const meta = getChatMetadataObject()?.[META_KEY];
+    const key = getCurrentChatKey();
+    if (!key) return;
+
+    if (meta) {
+        meta.rev = Date.now();
+        backupMeta(key, meta);
+    }
+
+    clearTimeout(metaSaveTimer);
     metaSaveKey = key;
     metaSaveTimer = setTimeout(flushMetaSave, delay);
 }
@@ -1144,7 +1162,6 @@ function normalizeSettings() {
     TAB_ORDER.forEach((tab) => {
         settings.backgroundTabs[tab] = background[tab] === true;
     });
-    settings.pendingMeta = settings.pendingMeta && typeof settings.pendingMeta === "object" ? settings.pendingMeta : {};
     settings.buttonIcon = BUTTON_ICONS.some((icon) => icon.id === settings.buttonIcon) ? settings.buttonIcon : DEFAULT_BUTTON_ICON;
     settings.popupFontScale = clampNumber(settings.popupFontScale, POPUP_FONT_SCALE_RANGE, defaultSettings.popupFontScale);
     settings.popupLineHeight = clampNumber(settings.popupLineHeight, POPUP_LINE_HEIGHT_RANGE, defaultSettings.popupLineHeight);
@@ -2223,7 +2240,8 @@ function setUserSendMode(value) {
 // 꺼짐: 예전과 같다. user 탭에 쓰는 글이 채팅 입력칸(#send_textarea)에 그대로 들어간다.
 // 켜짐: 확장이 입력칸을 숨기고, user 탭 글은 확장 안에 들고 있다가 보내기 버튼을 누르는 순간에만 입력칸으로 옮긴다.
 //       (숨긴 입력칸에 글이 들어가면 내용만큼 키가 커져서 하단바가 같이 늘어나기 때문)
-let userDraft = "";
+// 새로고침해도 남도록 쓰던 글은 이 기기에도 남겨 둔다
+let userDraft = readStored(USER_DRAFT_KEY) || "";
 
 // ✨user 탭을 쓸 수 없는 상태(확장 꺼짐, 채팅 탭 숨김, 열린 채팅 없음)에서는 글 쓸 곳이 없어지므로 숨기지 않는다
 function isSendInputHidden() {
@@ -2240,6 +2258,9 @@ function applySendInputVisibility() {
         if (!getSendInput()) $("#send_textarea").val(userDraft);
         userDraft = "";
     }
+
+    // 숨길 때 입력칸에 남은 글은 ✨user 탭으로 가져온다
+    if (hidden && userSendMode && !userDraft && getSendInput()) setUserDraft(getSendInput());
 }
 
 function getSendInput() {
@@ -2260,6 +2281,7 @@ function setUserDraft(value) {
     }
 
     userDraft = value;
+    writeStored(USER_DRAFT_KEY, value);
 
     // 입력칸에 남아 있던 글은 user 탭으로 넘어왔으니 비우고, 높이도 원래대로 돌려놓는다
     if (getSendInput()) $("#send_textarea").val("").trigger("input");
@@ -2276,6 +2298,7 @@ function handleSendButtonCapture(e) {
 
     sendTextarea.value = userDraft;
     userDraft = "";
+    writeStored(USER_DRAFT_KEY, null);
 }
 
 document.addEventListener("click", handleSendButtonCapture, true);
@@ -2345,6 +2368,8 @@ function switchToTab(nextTab) {
 
 // user 메시지가 실제로 전송되면 팝업을 닫는다 (입력칸 내용은 SillyTavern이 비운다)
 function handleMessageSent() {
+    writeStored(USER_DRAFT_KEY, userDraft);
+
     if (!isUserView() || !compactUIPopup) return;
 
     closeCompactUIPopup();
@@ -2743,6 +2768,9 @@ function setupCompactUIEventListeners() {
 
         const currentPlaceholder = getPopupCurrentPlaceholder();
         const scopedValue = getCurrentScopeState(currentPlaceholder.key);
+
+        // 이미 비어 있으면 빈 기록을 쌓지 않는다 (이전 내용이 밀려나 사라진다)
+        if (!scopedValue.content) return;
 
         scopedValue.entries.push("");
         capEntries(scopedValue.entries);
@@ -3224,7 +3252,7 @@ async function clearAllScopeData() {
 
     // 다른 채팅방 파일은 지금 고칠 수 없으므로, 번호를 올려서 이전에 저장된 데이터는 열 때 없는 것으로 친다
     settings.dataEpoch = (Number(settings.dataEpoch) || 0) + 1;
-    settings.pendingMeta = {};
+    writeStored(META_BACKUP_KEY, null);
     const md = getChatMetadataObject();
     if (md && md[META_KEY]) {
         delete md[META_KEY];
@@ -3497,10 +3525,7 @@ function setupExtensionMenuEventHandlers() {
 }
 
 function handleContextChanged() {
-    // 직전 채팅방의 저장이 아직 남아 있으면 사본부터 남긴다
-    if (metaSaveTimer && metaSaveKey !== getCurrentChatKey()) flushMetaSave();
-
-    const restored = restorePendingMeta();
+    const restored = restoreMetaBackup();
     const migrated = migrateLegacyChatData();
     const synced = syncPresetEntries();
 
