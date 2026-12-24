@@ -42,7 +42,8 @@
                 <ul>
                     <li><b>🟢</b>: 켜기/끄기. 켜진 프리셋은 목록 순서대로 전부 들어가요</li>
                     <li><b>★</b>: 새 채팅방에서 처음부터 켜져 있을 프리셋</li>
-                    <li><b>💾</b>에 불이 켜지면 고친 내용이 아직 프리셋에 저장되지 않은 거예요</li>
+                    <li><b>💾</b>에 불이 켜지면 고친 내용이 아직 프리셋에 저장되지 않은 거예요. 다른 프리셋을 눌러도 고치던 글은 남아 있고, 목록에 노란 점이 떠요</li>
+                    <li>열려 있는 프리셋을 목록에서 다시 누르면 저장된 내용으로 되돌아가요 (고치던 글은 ←로 되살려요)</li>
                     <li><b>↕ 순서 편집</b>: 순서 바꾸기·삭제</li>
                 </ul>
             </div>
@@ -64,7 +65,7 @@
                 <input type="checkbox" id="direction_hide_send_input" class="checkbox">
                 <span>⌨️ 실리태번 기본 입력칸 숨기기</span>
             </label>
-            <small class="dm-setting-hint">켜면 하단 입력칸이 사라지고, 글은 팝업의 ✨user 탭(🗨️ 채팅 탭 꾹)에서 써서 원래 보내기 버튼으로 보내요.</small>
+            <small class="dm-setting-hint">켜면 하단 입력칸이 사라지고, 글은 팝업의 ✨user 탭(🗨️ 채팅 탭 꾹)에서 써서 원래 보내기 버튼으로 보내요. 확장이 꺼져 있거나, 채팅 탭을 숨겼거나, 열린 채팅방이 없으면 입력칸이 다시 보여요.</small>
 
             <div class="dm-subtitle">보이는 탭</div>
             <div class="dm-tab-visibility">
@@ -85,6 +86,16 @@
                 <label class="checkbox_label" for="direction_wi_scan_chat" data-tab="chat"><input type="checkbox" id="direction_wi_scan_chat" class="checkbox" data-wi-tab="chat"><span>🗨️ 채팅</span></label>
             </div>
             <small class="dm-setting-hint dm-setting-hint--flush">체크한 탭에 쓴 내용 속 키워드로도 월드인포가 켜져요. 규칙·AU는 금지 단어 목록 같은 게 엉뚱한 항목을 켜지 않도록 기본으로 꺼 뒀어요.</small>
+
+            <div class="dm-subtitle">백그라운드 요청에도 넣기</div>
+            <div class="dm-tab-visibility dm-background">
+                <label class="checkbox_label" for="direction_background_global" data-tab="global"><input type="checkbox" id="direction_background_global" class="checkbox" data-bg-tab="global"><span>📜 규칙</span></label>
+                <label class="checkbox_label" for="direction_background_au" data-tab="au"><input type="checkbox" id="direction_background_au" class="checkbox" data-bg-tab="au"><span>🌐 AU</span></label>
+                <label class="checkbox_label" for="direction_background_char" data-tab="char"><input type="checkbox" id="direction_background_char" class="checkbox" data-bg-tab="char"><span>🎭 캐릭터</span></label>
+                <label class="checkbox_label" for="direction_background_plot" data-tab="plot"><input type="checkbox" id="direction_background_plot" class="checkbox" data-bg-tab="plot"><span>📖 줄거리</span></label>
+                <label class="checkbox_label" for="direction_background_chat" data-tab="chat"><input type="checkbox" id="direction_background_chat" class="checkbox" data-bg-tab="chat"><span>🗨️ 채팅</span></label>
+            </div>
+            <small class="dm-setting-hint dm-setting-hint--flush">번역·요약·이미지 프롬프트처럼 다른 확장이 뒤에서 AI를 부를 때도 체크한 탭의 내용을 넣어요. 어느 확장의 요청인지는 구분하지 못해서, 켜면 모든 백그라운드 요청에 들어가요.</small>
 
             <div class="dm-subtitle">버튼 아이콘</div>
             <div class="dm-icon-choices" id="direction_icon_choices"></div>

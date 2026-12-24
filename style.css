@@ -630,6 +630,15 @@
     font-weight: 700;
 }
 
+/* 고친 내용이 아직 저장되지 않은 프리셋 */
+.dm-compact--draft-dot {
+    flex-shrink: 0;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: #ffd54a;
+}
+
 .dm-compact--preset-empty {
     padding: 12px;
     text-align: center;
