@@ -686,7 +686,8 @@ function deleteChatEntry(storeKey) {
 // ── 저장 사본 (이 기기의 localStorage) ──
 // 채팅 파일 저장은 취소되거나(저장 직전에 채팅방이 바뀜) 실패하거나 앱이 꺼져서 못 끝날 수 있는데, 확장은 결과를 알 수 없다.
 // 그래서 고칠 때마다 사본을 바로 남기고, 그 채팅방을 다시 열었을 때 파일에 들어간 것을 확인한 뒤에만 지운다.
-const META_BACKUP_KEY = `${extensionName}-meta-backup`;
+// 글자를 칠 때마다 쓰므로 채팅방마다 키를 나눠 지금 채팅방 것만 쓴다
+const META_BACKUP_PREFIX = `${extensionName}-meta-backup:`;
 const USER_DRAFT_KEY = `${extensionName}-user-draft`;
 const META_BACKUP_MAX = 30;
 
@@ -707,19 +708,27 @@ function writeStored(key, value) {
     }
 }
 
-function backupMeta(key, meta) {
-    const backups = Object.entries({ ...readStored(META_BACKUP_KEY), [key]: meta })
-        .sort(([, x], [, y]) => (Number(y?.rev) || 0) - (Number(x?.rev) || 0))
-        .slice(0, META_BACKUP_MAX);
-    writeStored(META_BACKUP_KEY, Object.fromEntries(backups));
+function metaBackupKeys() {
+    return Object.keys(localStorage).filter((key) => key.startsWith(META_BACKUP_PREFIX));
+}
+
+// 오래된 사본 정리. 채팅방을 열 때만 한다
+function pruneMetaBackups() {
+    const keys = metaBackupKeys();
+    if (keys.length <= META_BACKUP_MAX) return;
+
+    keys.map((key) => ({ key, rev: Number(readStored(key)?.rev) || 0 }))
+        .sort((x, y) => y.rev - x.rev)
+        .slice(META_BACKUP_MAX)
+        .forEach(({ key }) => writeStored(key, null));
 }
 
 // 사본이 채팅 파일보다 새것이면 되살리고, 아니면(파일에 잘 저장됨) 버린다
 function restoreMetaBackup() {
     const key = getCurrentChatKey();
     const md = getChatMetadataObject();
-    const backups = readStored(META_BACKUP_KEY);
-    const backup = key && md ? backups?.[key] : null;
+    const backupKey = META_BACKUP_PREFIX + key;
+    const backup = key && md ? readStored(backupKey) : null;
     if (!backup) return false;
 
     const isStale = (Number(backup.epoch) || 0) < (getSettings().dataEpoch || 0)
@@ -727,10 +736,7 @@ function restoreMetaBackup() {
 
     if (isStale) {
         // 지금 막 고친 내용을 저장하는 중이면 아직 파일에 들어간 것이 아니다
-        if (!metaSaveTimer) {
-            delete backups[key];
-            writeStored(META_BACKUP_KEY, backups);
-        }
+        if (!metaSaveTimer) writeStored(backupKey, null);
         return false;
     }
 
@@ -768,7 +774,7 @@ function scheduleMetaSave(delay = META_SAVE_DELAY_MS) {
 
     if (meta) {
         meta.rev = Date.now();
-        backupMeta(key, meta);
+        writeStored(META_BACKUP_PREFIX + key, meta);
     }
 
     clearTimeout(metaSaveTimer);
@@ -3252,7 +3258,7 @@ async function clearAllScopeData() {
 
     // 다른 채팅방 파일은 지금 고칠 수 없으므로, 번호를 올려서 이전에 저장된 데이터는 열 때 없는 것으로 친다
     settings.dataEpoch = (Number(settings.dataEpoch) || 0) + 1;
-    writeStored(META_BACKUP_KEY, null);
+    metaBackupKeys().forEach((key) => writeStored(key, null));
     const md = getChatMetadataObject();
     if (md && md[META_KEY]) {
         delete md[META_KEY];
@@ -3526,6 +3532,7 @@ function setupExtensionMenuEventHandlers() {
 
 function handleContextChanged() {
     const restored = restoreMetaBackup();
+    pruneMetaBackups();
     const migrated = migrateLegacyChatData();
     const synced = syncPresetEntries();
 
