@@ -247,6 +247,7 @@ const defaultSettings = {
     visibleTabs: { global: true, au: true, char: true, plot: true, chat: true },
     buttonIcon: DEFAULT_BUTTON_ICON,
     wiScanTabs: { global: false, au: false, char: true, plot: true, chat: true },
+    backgroundTabs: { global: false, au: false, char: false, plot: false, chat: false },
     popupFontScale: 100,
     popupLineHeight: 1.25,
     dataEpoch: 0,
@@ -619,7 +620,7 @@ const META_SAVE_TYPING_DELAY_MS = 3000;
 
 let metaDirty = false;
 let metaSaveTimer = null;
-let metaSaveRef = null;
+let metaSaveKey = null;
 
 function getChatMetadataObject() {
     const md = getContext()?.chatMetadata;
@@ -682,21 +683,79 @@ function deleteChatEntry(storeKey) {
     if (key && legacy && legacy[key]) delete legacy[key];
 }
 
+// ── 저장 사본 (이 기기의 localStorage) ──
+// 채팅 파일 저장은 취소되거나(저장 직전에 채팅방이 바뀜) 실패하거나 앱이 꺼져서 못 끝날 수 있는데, 확장은 결과를 알 수 없다.
+// 그래서 고칠 때마다 사본을 바로 남기고, 그 채팅방을 다시 열었을 때 파일에 들어간 것을 확인한 뒤에만 지운다.
+// 글자를 칠 때마다 쓰므로 채팅방마다 키를 나눠 지금 채팅방 것만 쓴다
+const META_BACKUP_PREFIX = `${extensionName}-meta-backup:`;
+const USER_DRAFT_KEY = `${extensionName}-user-draft`;
+const META_BACKUP_MAX = 30;
+
+function readStored(key) {
+    try {
+        return JSON.parse(localStorage.getItem(key));
+    } catch {
+        return null;
+    }
+}
+
+function writeStored(key, value) {
+    try {
+        if (value) localStorage.setItem(key, JSON.stringify(value));
+        else localStorage.removeItem(key);
+    } catch (error) {
+        console.warn(`${LOG_PREFIX} 이 기기에 사본을 남기지 못했습니다:`, error);
+    }
+}
+
+function metaBackupKeys() {
+    return Object.keys(localStorage).filter((key) => key.startsWith(META_BACKUP_PREFIX));
+}
+
+// 오래된 사본 정리. 채팅방을 열 때만 한다
+function pruneMetaBackups() {
+    const keys = metaBackupKeys();
+    if (keys.length <= META_BACKUP_MAX) return;
+
+    keys.map((key) => ({ key, rev: Number(readStored(key)?.rev) || 0 }))
+        .sort((x, y) => y.rev - x.rev)
+        .slice(META_BACKUP_MAX)
+        .forEach(({ key }) => writeStored(key, null));
+}
+
+// 사본이 채팅 파일보다 새것이면 되살리고, 아니면(파일에 잘 저장됨) 버린다
+function restoreMetaBackup() {
+    const key = getCurrentChatKey();
+    const md = getChatMetadataObject();
+    const backupKey = META_BACKUP_PREFIX + key;
+    const backup = key && md ? readStored(backupKey) : null;
+    if (!backup) return false;
+
+    const isStale = (Number(backup.epoch) || 0) < (getSettings().dataEpoch || 0)
+        || (Number(backup.rev) || 0) <= (Number(md[META_KEY]?.rev) || 0);
+
+    if (isStale) {
+        // 지금 막 고친 내용을 저장하는 중이면 아직 파일에 들어간 것이 아니다
+        if (!metaSaveTimer) writeStored(backupKey, null);
+        return false;
+    }
+
+    md[META_KEY] = backup;
+    metaDirty = true;
+    console.log(`${LOG_PREFIX} 저장되지 못했던 이 채팅방의 내용을 되살렸습니다.`);
+    return true;
+}
+
 function flushMetaSave() {
     if (!metaSaveTimer) return;
 
     clearTimeout(metaSaveTimer);
     metaSaveTimer = null;
 
-    const context = getContext();
-    const ref = metaSaveRef;
-    metaSaveRef = null;
+    // 그사이 채팅방이 바뀌었으면 엉뚱한 채팅에 저장하지 않는다. 내용은 사본에 있어서 그 채팅방을 다시 열 때 되살아난다
+    if (getCurrentChatKey() !== metaSaveKey) return;
 
-    // 그사이 채팅방이 바뀌었으면 엉뚱한 채팅에 저장하지 않는다
-    if (!context || context.chatMetadata !== ref) {
-        console.warn(`${LOG_PREFIX} 채팅방이 바뀌어 직전 채팅의 변경 내용 저장을 건너뛰었습니다.`);
-        return;
-    }
+    const context = getContext();
 
     try {
         const result = typeof context.saveMetadata === "function"
@@ -709,13 +768,17 @@ function flushMetaSave() {
 }
 
 function scheduleMetaSave(delay = META_SAVE_DELAY_MS) {
-    const md = getChatMetadataObject();
-    if (!md) return;
+    const meta = getChatMetadataObject()?.[META_KEY];
+    const key = getCurrentChatKey();
+    if (!key) return;
 
-    if (metaSaveTimer && metaSaveRef !== md) flushMetaSave();
+    if (meta) {
+        meta.rev = Date.now();
+        writeStored(META_BACKUP_PREFIX + key, meta);
+    }
 
     clearTimeout(metaSaveTimer);
-    metaSaveRef = md;
+    metaSaveKey = key;
     metaSaveTimer = setTimeout(flushMetaSave, delay);
 }
 
@@ -758,6 +821,18 @@ function migrateLegacyChatData() {
     return moved;
 }
 
+// 프리셋을 열 때 보여 줄 내용: 저장하지 않고 다른 프리셋으로 넘어갔던 글이 있으면 그것, 없으면 저장된 내용.
+// 열린 프리셋의 글은 입력칸(direction)이 들고 있으므로 보관함에서는 뺀다.
+function takePresetText(scoped, preset) {
+    if (!preset) return "";
+
+    const { [preset.id]: draft, ...rest } = scoped.drafts || {};
+    if (draft === undefined) return preset.content;
+
+    scoped.drafts = rest;
+    return draft;
+}
+
 // 다른 채팅방에서 프리셋을 저장/삭제한 결과를 지금 채팅방에 반영한다.
 // presetBase = 이 채팅방이 마지막으로 본 프리셋 내용. 지금 내용이 그대로면(고치는 중이 아니면) 새 내용으로 바꾼다.
 function syncPresetEntries() {
@@ -779,7 +854,7 @@ function syncPresetEntries() {
             if (!preset) {
                 const fallback = getFirstPinnedPreset(scope);
                 entry.presetId = fallback ? fallback.id : "";
-                entry.direction = sanitizePlaceholderValue({ entries: [fallback ? fallback.content : ""], activeIndex: 0 });
+                entry.direction = sanitizePlaceholderValue({ entries: [takePresetText(entry, fallback)], activeIndex: 0 });
                 if (fallback) entry.presetBase = fallback.content;
                 else delete entry.presetBase;
                 changed = true;
@@ -796,6 +871,15 @@ function syncPresetEntries() {
                 changed = true;
             }
         }
+
+        Object.entries(entry.drafts || {}).forEach(([id, text]) => {
+            const preset = list.find((item) => item.id === id);
+
+            if (!preset || preset.content === text) {
+                delete entry.drafts[id];
+                changed = true;
+            }
+        });
 
         if (Array.isArray(entry.onIds)) {
             const ids = new Set(list.map((item) => item.id));
@@ -856,6 +940,11 @@ function sanitizeScopeState(scopeState) {
 
     if (typeof source.presetBase === "string") {
         state.presetBase = source.presetBase;
+    }
+
+    if (source.drafts && typeof source.drafts === "object") {
+        const drafts = Object.entries(source.drafts).filter(([, text]) => typeof text === "string");
+        if (drafts.length) state.drafts = Object.fromEntries(drafts);
     }
 
     return state;
@@ -1073,6 +1162,11 @@ function normalizeSettings() {
     settings.wiScanTabs = {};
     TAB_ORDER.forEach((tab) => {
         settings.wiScanTabs[tab] = typeof wiScan[tab] === "boolean" ? wiScan[tab] : defaultSettings.wiScanTabs[tab];
+    });
+    const background = settings.backgroundTabs && typeof settings.backgroundTabs === "object" ? settings.backgroundTabs : {};
+    settings.backgroundTabs = {};
+    TAB_ORDER.forEach((tab) => {
+        settings.backgroundTabs[tab] = background[tab] === true;
     });
     settings.buttonIcon = BUTTON_ICONS.some((icon) => icon.id === settings.buttonIcon) ? settings.buttonIcon : DEFAULT_BUTTON_ICON;
     settings.popupFontScale = clampNumber(settings.popupFontScale, POPUP_FONT_SCALE_RANGE, defaultSettings.popupFontScale);
@@ -1414,6 +1508,7 @@ function getSharedScoped(scope) {
     let direction;
     let presetId = "";
     let onIds;
+    const drafts = entry?.drafts;
 
     if (entry) {
         direction = sanitizePlaceholderValue(entry.direction);
@@ -1434,6 +1529,7 @@ function getSharedScoped(scope) {
         direction: { ...direction, enabled: shared.direction.enabled },
         presetId,
         onIds,
+        drafts,
     });
 }
 
@@ -1480,6 +1576,15 @@ function ensureSharedScoped(scope) {
         },
         set onIds(value) {
             entry.onIds = toIdArray(value);
+        },
+        get drafts() {
+            return entry.drafts;
+        },
+        set drafts(value) {
+            entry.drafts = value;
+        },
+        set presetBase(value) {
+            entry.presetBase = value;
         },
     };
 }
@@ -1818,7 +1923,7 @@ function composePresetContent(scope) {
     getPresetList("direction", scope).forEach((preset) => {
         if (!onIds.has(preset.id)) return;
 
-        const text = preset.id === currentId ? draft : preset.content;
+        const text = preset.id === currentId ? draft : scoped.drafts?.[preset.id] ?? preset.content;
         if (typeof text === "string" && text.trim()) parts.push(text.trim());
     });
 
@@ -1861,7 +1966,7 @@ function purgeDeletedPreset(scope, presetId, deletedContent) {
     const fallback = getFirstPinnedPreset(scope);
     const fallbackId = fallback ? fallback.id : "";
     const fallbackContent = fallback ? fallback.content : "";
-    const freshDirection = () => sanitizePlaceholderValue({ entries: [fallbackContent], activeIndex: 0 });
+    const freshDirection = (text = fallbackContent) => sanitizePlaceholderValue({ entries: [text], activeIndex: 0 });
 
     // 예전 저장소(extension_settings)와 지금 채팅방. 다른 채팅방은 열 때 syncPresetEntries가 정리한다.
     const currentEntry = getChatEntry(storeKey);
@@ -1875,12 +1980,13 @@ function purgeDeletedPreset(scope, presetId, deletedContent) {
 
         if (wasOpen) {
             entry.presetId = fallbackId;
-            entry.direction = freshDirection();
+            entry.direction = freshDirection(takePresetText(entry, fallback));
             if (fallback) entry.presetBase = fallbackContent;
             else delete entry.presetBase;
         }
 
         if (Array.isArray(entry.onIds)) entry.onIds = entry.onIds.filter((id) => id !== presetId);
+        if (entry.drafts) delete entry.drafts[presetId];
     });
 
     const shared = sharedKey ? settings[sharedKey] : null;
@@ -1923,6 +2029,7 @@ function buildPresetListHtml() {
     const pinnedIds = new Set(getPinnedIds(currentScope));
     const onIds = new Set(getEffectiveOnIds(currentScope, getScopedSettings(currentScope)));
     const selectedId = getSelectedPresetId(currentScope);
+    const scoped = getScopedSettings(currentScope);
 
     const rows = presets.map((preset, index) => {
         const isSelected = preset.id === selectedId;
@@ -1934,10 +2041,12 @@ function buildPresetListHtml() {
                 + `<span class="dm-compact--move dm-compact--move-del" data-act="del" title="프리셋 삭제"><i class="fa-solid fa-trash"></i></span>`
             : "";
         const star = `<span class="dm-compact--star${isPinned ? " dm-compact--star-on" : ""}" data-act="pin" title="새 채팅방에서 처음부터 켜짐">${isPinned ? "★" : "☆"}</span>`;
+        const isDirty = isSelected ? scoped.direction.content !== preset.content : scoped.drafts?.[preset.id] !== undefined;
+        const dirty = isDirty ? '<span class="dm-compact--draft-dot" title="고친 내용이 아직 저장되지 않았어요"></span>' : "";
         const led = `<span class="dm-compact--led-hit" data-act="toggle" title="${isOn ? "끄기" : "켜기"}"><span class="dm-compact--led${isOn ? " dm-compact--led-on" : ""}"></span></span>`;
 
         return `<div class="dm-compact--preset-item${isSelected ? " dm-compact--preset-item-sel" : ""}" data-id="${preset.id}">`
-            + `${led}<span class="dm-compact--preset-item-name">${escapeHtml(preset.name)}</span>${move}${star}</div>`;
+            + `${led}<span class="dm-compact--preset-item-name">${escapeHtml(preset.name)}</span>${dirty}${move}${star}</div>`;
     }).join("");
 
     const head = `<div class="dm-compact--preset-list-head"><span>프리셋 ${presets.length}개 · 켜짐 ${onIds.size}개</span>`
@@ -2137,14 +2246,27 @@ function setUserSendMode(value) {
 // 꺼짐: 예전과 같다. user 탭에 쓰는 글이 채팅 입력칸(#send_textarea)에 그대로 들어간다.
 // 켜짐: 확장이 입력칸을 숨기고, user 탭 글은 확장 안에 들고 있다가 보내기 버튼을 누르는 순간에만 입력칸으로 옮긴다.
 //       (숨긴 입력칸에 글이 들어가면 내용만큼 키가 커져서 하단바가 같이 늘어나기 때문)
-let userDraft = "";
+// 새로고침해도 남도록 쓰던 글은 이 기기에도 남겨 둔다
+let userDraft = readStored(USER_DRAFT_KEY) || "";
 
+// ✨user 탭을 쓸 수 없는 상태(확장 꺼짐, 채팅 탭 숨김, 열린 채팅 없음)에서는 글 쓸 곳이 없어지므로 숨기지 않는다
 function isSendInputHidden() {
-    return getSettings().hideSendInput === true;
+    const settings = getSettings();
+    return settings.hideSendInput === true && settings.extensionEnabled && isTabVisible("chat") && Boolean(getCurrentChatKey());
 }
 
 function applySendInputVisibility() {
-    document.body.classList.toggle("dm-hide-send-input", isSendInputHidden());
+    const hidden = isSendInputHidden();
+    document.body.classList.toggle("dm-hide-send-input", hidden);
+
+    // 입력칸이 다시 보이면 확장이 들고 있던 글을 돌려준다
+    if (!hidden && userDraft) {
+        if (!getSendInput()) $("#send_textarea").val(userDraft);
+        userDraft = "";
+    }
+
+    // 숨길 때 입력칸에 남은 글은 ✨user 탭으로 가져온다
+    if (hidden && userSendMode && !userDraft && getSendInput()) setUserDraft(getSendInput());
 }
 
 function getSendInput() {
@@ -2165,6 +2287,7 @@ function setUserDraft(value) {
     }
 
     userDraft = value;
+    writeStored(USER_DRAFT_KEY, value);
 
     // 입력칸에 남아 있던 글은 user 탭으로 넘어왔으니 비우고, 높이도 원래대로 돌려놓는다
     if (getSendInput()) $("#send_textarea").val("").trigger("input");
@@ -2181,6 +2304,7 @@ function handleSendButtonCapture(e) {
 
     sendTextarea.value = userDraft;
     userDraft = "";
+    writeStored(USER_DRAFT_KEY, null);
 }
 
 document.addEventListener("click", handleSendButtonCapture, true);
@@ -2250,6 +2374,8 @@ function switchToTab(nextTab) {
 
 // user 메시지가 실제로 전송되면 팝업을 닫는다 (입력칸 내용은 SillyTavern이 비운다)
 function handleMessageSent() {
+    writeStored(USER_DRAFT_KEY, userDraft);
+
     if (!isUserView() || !compactUIPopup) return;
 
     closeCompactUIPopup();
@@ -2649,6 +2775,9 @@ function setupCompactUIEventListeners() {
         const currentPlaceholder = getPopupCurrentPlaceholder();
         const scopedValue = getCurrentScopeState(currentPlaceholder.key);
 
+        // 이미 비어 있으면 빈 기록을 쌓지 않는다 (이전 내용이 밀려나 사라진다)
+        if (!scopedValue.content) return;
+
         scopedValue.entries.push("");
         capEntries(scopedValue.entries);
         scopedValue.activeIndex = scopedValue.entries.length - 1;
@@ -2724,9 +2853,30 @@ function setupCompactUIEventListeners() {
 
     function selectPreset(preset) {
         const placeholder = getPopupCurrentPlaceholder();
+        const scoped = ensureScopedSettings(currentScope);
+        const direction = sanitizePlaceholderValue(scoped.direction);
+        const text = direction.content;
+        const openId = scoped.presetId;
+        const openPreset = getPresetList(placeholder.key, currentScope).find((item) => item.id === openId);
+        const reverting = openId === preset.id && text !== preset.content;
 
-        setSelectedPresetId(currentScope, preset.id);
-        getScopeTextarea(currentScope).val(preset.content).trigger("input");
+        if (openPreset && !reverting) {
+            // 저장하지 않은 글은 그 프리셋 몫으로 보관해 두고, 다시 열 때 꺼낸다
+            if (text !== openPreset.content) scoped.drafts = { ...scoped.drafts, [openId]: text };
+        } else if (isMeaningfulHistoryText(text) && text !== preset.content) {
+            // 프리셋 없이 쓴 글이거나, 열린 프리셋을 다시 눌러 저장된 내용으로 되돌리는 경우: ←로 되살릴 수 있게 남긴다
+            direction.entries.push("");
+            capEntries(direction.entries);
+            direction.activeIndex = direction.entries.length - 1;
+            scoped.direction = direction;
+            sessionSnapshot = null;
+            if (reverting) toastr.info("저장된 내용으로 되돌렸어요. 고치던 글은 ←로 볼 수 있어요.");
+        }
+
+        const nextText = takePresetText(scoped, preset);
+        scoped.presetId = preset.id;
+        scoped.presetBase = preset.content;
+        getScopeTextarea(currentScope).val(nextText).trigger("input");
         syncPresetEntries();
         commitDirectionContentNow(placeholder);
         saveAll();
@@ -3023,6 +3173,7 @@ function updateExtensionMenuUI() {
     renderIconChoices();
     TAB_ORDER.forEach((tab) => {
         $(`#direction_wi_scan_${tab}`).prop("checked", isWorldInfoScanTab(tab));
+        $(`#direction_background_${tab}`).prop("checked", isBackgroundTab(tab));
     });
     $("#direction_popup_font_scale").val(settings.popupFontScale);
     $("#direction_popup_font_scale_value").text(`${settings.popupFontScale}%`);
@@ -3107,6 +3258,7 @@ async function clearAllScopeData() {
 
     // 다른 채팅방 파일은 지금 고칠 수 없으므로, 번호를 올려서 이전에 저장된 데이터는 열 때 없는 것으로 친다
     settings.dataEpoch = (Number(settings.dataEpoch) || 0) + 1;
+    metaBackupKeys().forEach((key) => writeStored(key, null));
     const md = getChatMetadataObject();
     if (md && md[META_KEY]) {
         delete md[META_KEY];
@@ -3223,6 +3375,7 @@ function setupExtensionMenuEventHandlers() {
             removeAllPlaceholders();
         }
 
+        applySendInputVisibility();
         saveAll();
     });
 
@@ -3238,6 +3391,7 @@ function setupExtensionMenuEventHandlers() {
         }
 
         settings.visibleTabs = { ...settings.visibleTabs, [tab]: checked };
+        applySendInputVisibility();
         applyAllPlaceholders();
         saveAll();
         updateExtensionMenuUI();
@@ -3248,6 +3402,12 @@ function setupExtensionMenuEventHandlers() {
         const settings = getSettings();
         settings.wiScanTabs = { ...settings.wiScanTabs, [String($(this).attr("data-wi-tab"))]: $(this).is(":checked") };
         updateWorldInfoScan();
+        saveAll();
+    });
+
+    $(".dm-background input[data-bg-tab]").on("change", function () {
+        const settings = getSettings();
+        settings.backgroundTabs = { ...settings.backgroundTabs, [String($(this).attr("data-bg-tab"))]: $(this).is(":checked") };
         saveAll();
     });
 
@@ -3287,12 +3447,6 @@ function setupExtensionMenuEventHandlers() {
 
     $("#direction_hide_send_input").on("change", function () {
         const on = $(this).is(":checked");
-
-        // 끌 때 확장이 들고 있던 글은 다시 입력칸으로 돌려준다
-        if (!on && userDraft && !getSendInput()) {
-            $("#send_textarea").val(userDraft);
-        }
-        userDraft = "";
 
         getSettings().hideSendInput = on;
         applySendInputVisibility();
@@ -3377,13 +3531,16 @@ function setupExtensionMenuEventHandlers() {
 }
 
 function handleContextChanged() {
+    const restored = restoreMetaBackup();
+    pruneMetaBackups();
     const migrated = migrateLegacyChatData();
     const synced = syncPresetEntries();
 
-    if (migrated || synced) {
+    if (restored || migrated || synced) {
         saveAll();
     }
 
+    applySendInputVisibility();
     applyAllPlaceholders();
     refreshPopupIfOpened();
 }
@@ -3442,9 +3599,10 @@ function buildInjections() {
 // 응답을 받으면 휴지통 버튼을 대신 눌러 준다: 그 응답에 쓰인 채팅 칸 내용을 바로 비운다.
 // 지운 내용은 스와이프·재생성 때도 들어가지 않고, 필요하면 ←로 되살린다.
 const ONE_SHOT_CONSUMING_TYPES = new Set(["normal", "swipe", "regenerate", "continue"]);
-let currentGenerationType = "normal";
 // 지금 생성 중인 응답에 들어간 채팅 칸 내용 { chatKey, content }
 let pendingOneShot = null;
+// 방금 비운 채팅 칸 { chatKey, content }. 도구 호출 단계였다면 되돌린다
+let lastOneShotClear = null;
 
 function oneShotLog(...args) {
     console.info(`${LOG_PREFIX} [1회용]`, ...args);
@@ -3469,23 +3627,15 @@ function handleGenerationStarted(type, _options, dryRun) {
 
     if (dryRun) return;
 
-    currentGenerationType = type || "normal";
-
     // 요약 등 백그라운드 생성은 응답이 아니므로 건드리지 않는다
-    if (ONE_SHOT_CONSUMING_TYPES.has(currentGenerationType)) {
+    if (ONE_SHOT_CONSUMING_TYPES.has(type || "normal")) {
         pendingOneShot = null;
+        lastOneShotClear = null;
     }
 }
 
-function markChatDirectionUsed(injections) {
+function markChatDirectionUsed() {
     if (!getSettings().chatOneShot) return;
-
-    if (!ONE_SHOT_CONSUMING_TYPES.has(currentGenerationType)) {
-        oneShotLog(`생성 종류가 "${currentGenerationType}"라서 건너뜀`);
-        return;
-    }
-
-    if (!injections.some((item) => item.scope === "chat")) return;
 
     const state = getScopedPlaceholder("chat", "direction");
     const chatKey = getCurrentChatKey();
@@ -3541,10 +3691,33 @@ function consumeOneShot(source, requireNewReply = false) {
     }
 
     clearScopeContent("chat");
+    lastOneShotClear = pending;
     applyAllPlaceholders();
     saveAll();
     refreshPopupIfOpened();
     oneShotLog(`채팅 칸을 비움 (${source})`);
+}
+
+// 모델이 도구를 부르면 진짜 답변은 그다음 요청에서 나온다. 도구 단계에서 비운 채팅 칸을 되돌려 최종 답변에도 들어가게 한다.
+function handleToolCallsPerformed() {
+    const cleared = lastOneShotClear;
+    lastOneShotClear = null;
+    if (!cleared || getCurrentChatKey() !== cleared.chatKey) return;
+
+    const scoped = ensureScopedSettings("chat");
+    const value = sanitizePlaceholderValue(scoped?.direction);
+    const lastIndex = value.entries.length - 1;
+
+    // 그사이 사용자가 새로 썼거나 ←로 옮겼으면 그대로 둔다
+    if (!scoped || value.content !== "" || value.activeIndex !== lastIndex || value.entries[lastIndex - 1] !== cleared.content) return;
+
+    value.entries.pop();
+    value.activeIndex = lastIndex - 1;
+    scoped.direction = sanitizePlaceholderValue(value);
+    applyAllPlaceholders();
+    saveAll();
+    refreshPopupIfOpened();
+    oneShotLog("도구 호출 단계라서 채팅 칸을 되돌림. 최종 답변 뒤에 비울 예정");
 }
 
 function handleMessageReceived() {
@@ -3553,6 +3726,33 @@ function handleMessageReceived() {
 
 function handleGenerationEnded() {
     consumeOneShot("생성 끝남", true);
+}
+
+// ── 백그라운드 요청 (번역·요약 등 다른 확장이 뒤에서 AI를 부르는 것) ──
+// 프롬프트를 끼우는 시점에는 어떤 요청인지 알 수 없다. 전송 직전 이벤트에는 종류(type)가 있고 백그라운드 요청은 모두 "quiet"이므로,
+// 거기서 설정에서 켜지 않은 탭을 도로 뺀다.
+let injectedScopes = new Map();
+
+function isBackgroundTab(tab) {
+    return getSettings().backgroundTabs?.[tab] === true;
+}
+
+function handleRequestReady(data) {
+    if (!Array.isArray(data?.messages)) return;
+
+    const scopeOf = (message) => (message?.role === "system" ? injectedScopes.get(message.content) : undefined);
+
+    if (data.type === "quiet") {
+        data.messages = data.messages.filter((message) => {
+            const scope = scopeOf(message);
+            return !scope || isBackgroundTab(scopeToTab(scope));
+        });
+        return;
+    }
+
+    if (ONE_SHOT_CONSUMING_TYPES.has(data.type || "normal") && data.messages.some((message) => scopeOf(message) === "chat")) {
+        markChatDirectionUsed();
+    }
 }
 
 function injectDirectionPrompt(eventData) {
@@ -3575,7 +3775,7 @@ function injectDirectionPrompt(eventData) {
     }
 
     if (!eventData.dryRun) {
-        markChatDirectionUsed(injections);
+        injectedScopes = new Map(injections.map((item) => [item.content, item.scope]));
     }
 
     // 깊은 것(앞쪽)부터 삽입하고, 이미 끼운 개수만큼 인덱스를 보정한다
@@ -3586,7 +3786,9 @@ function injectDirectionPrompt(eventData) {
         .slice()
         .sort((a, b) => b.depth - a.depth)
         .forEach(({ depth, content }) => {
-            const index = Math.max(originalLength - depth, 0) + inserted;
+            let index = Math.max(originalLength - depth, 0) + inserted;
+            // 도구 호출과 그 결과는 붙어 있어야 하므로, 사이에 걸리면 도구 호출 앞으로 옮긴다
+            while (index > 0 && messages[index]?.role === "tool") index -= 1;
             messages.splice(index, 0, { role: "system", content });
             inserted += 1;
         });
@@ -3678,7 +3880,12 @@ jQuery(async () => {
     addCompactUIButton();
 
     eventSource.on(event_types.CHAT_COMPLETION_PROMPT_READY, injectDirectionPrompt);
+    eventSource.on(event_types.CHAT_COMPLETION_SETTINGS_READY, handleRequestReady);
     eventSource.on(event_types.CHAT_CHANGED, handleContextChanged);
+
+    if (event_types.TOOL_CALLS_PERFORMED) {
+        eventSource.on(event_types.TOOL_CALLS_PERFORMED, handleToolCallsPerformed);
+    }
 
     if (event_types.GENERATION_STARTED) {
         eventSource.on(event_types.GENERATION_STARTED, handleGenerationStarted);
