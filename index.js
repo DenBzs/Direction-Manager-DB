@@ -3134,6 +3134,9 @@ function refreshPromptEditorState() {
         $(`.dm-prompt-tab-btn[data-scope="${scope}"]`).toggleClass("dm-prompt-tab-btn--dirty", promptDrafts[scope] !== undefined);
     });
 
+    // 접어 둬도 저장하지 않은 프롬프트가 있는 걸 알 수 있게
+    $("#direction_prompt_section").toggleClass("dm-prompt-section--dirty", Object.keys(promptDrafts).length > 0);
+
     const dirty = promptDrafts[promptEditorScope] !== undefined;
     $("#direction_prompt_save").toggleClass("dm-prompt-save--dirty", dirty).prop("disabled", !dirty);
     $("#direction_prompt_revert").prop("disabled", !dirty);
@@ -3147,9 +3150,8 @@ function renderIconChoices() {
 
     if (!box.children().length) {
         box.html(BUTTON_ICONS.map((icon) => `
-            <button type="button" class="menu_button dm-icon-choice" data-icon="${icon.id}" title="${escapeHtml(icon.label)}">
+            <button type="button" class="menu_button dm-icon-choice" data-icon="${icon.id}" title="${escapeHtml(icon.label)}" aria-label="${escapeHtml(icon.label)}">
                 <span class="dm-icon-choice-glyph">${icon.html}</span>
-                <span class="dm-icon-choice-label">${escapeHtml(icon.label)}</span>
             </button>`).join(""));
     }
 
@@ -3379,7 +3381,7 @@ function setupExtensionMenuEventHandlers() {
         saveAll();
     });
 
-    $(".dm-tab-visibility input[data-tab]").on("change", function () {
+    $(".dm-tab-table input[data-tab]").on("change", function () {
         const tab = String($(this).data("tab"));
         const checked = $(this).is(":checked");
         const settings = getSettings();
@@ -3398,14 +3400,14 @@ function setupExtensionMenuEventHandlers() {
         refreshPopupIfOpened();
     });
 
-    $(".dm-wi-scan input[data-wi-tab]").on("change", function () {
+    $(".dm-tab-table input[data-wi-tab]").on("change", function () {
         const settings = getSettings();
         settings.wiScanTabs = { ...settings.wiScanTabs, [String($(this).attr("data-wi-tab"))]: $(this).is(":checked") };
         updateWorldInfoScan();
         saveAll();
     });
 
-    $(".dm-background input[data-bg-tab]").on("change", function () {
+    $(".dm-tab-table input[data-bg-tab]").on("change", function () {
         const settings = getSettings();
         settings.backgroundTabs = { ...settings.backgroundTabs, [String($(this).attr("data-bg-tab"))]: $(this).is(":checked") };
         saveAll();
