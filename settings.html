@@ -9,7 +9,7 @@
         <details class="dm-data-details dm-guide">
             <summary>📖 사용법</summary>
             <div class="dm-guide-body">
-                <p>입력창 옆 버튼(아이콘은 아래 ⚙️ 기본 설정에서 바꿀 수 있어요)을 누르면 팝업이 열려요. 켜져 있고 내용이 있는 탭이 하나라도 있으면(= 프롬프트에 무언가 들어가는 중) 버튼이 테마 강조색으로 바뀌어요.</p>
+                <p>입력창 옆 버튼(아이콘은 아래 🎨 버튼·팝업 모양에서 바꿀 수 있어요)을 누르면 팝업이 열려요. 켜져 있고 내용이 있는 탭이 하나라도 있으면(= 프롬프트에 무언가 들어가는 중) 버튼이 테마 강조색으로 바뀌어요.</p>
 
                 <div class="dm-guide-title">탭마다 쓰는 곳</div>
                 <ul>
@@ -21,7 +21,14 @@
                 </ul>
                 <p class="dm-guide-sub">규칙·AU는 프리셋을 모든 채팅방이 함께 쓰고, 나머지는 채팅방마다 따로 저장돼요.</p>
 
-                <p class="dm-guide-sub">캐릭터·줄거리·채팅 탭에 쓴 월드인포 키워드도 발동해요. 탭별로 아래 ⚙️ 기본 설정에서 바꿀 수 있어요.</p>
+                <div class="dm-guide-title">설정</div>
+                <ul>
+                    <li><b>채팅 칸 1회용</b>: 응답을 받으면 채팅 칸을 비워요. 지운 내용은 팝업의 ←로 되살려요</li>
+                    <li><b>기본 입력칸 숨기기</b>: 하단 입력칸을 숨기고, 글은 팝업의 ✨user 탭에서 써서 원래 보내기 버튼으로 보내요. 확장이 꺼져 있거나, 채팅 탭을 숨겼거나, 열린 채팅방이 없으면 입력칸이 다시 보여요</li>
+                    <li><b>📑 탭별 설정 → 월드인포 발동</b>: 규칙·AU는 금지 단어 같은 게 엉뚱한 항목을 켜지 않도록 기본으로 꺼져 있어요</li>
+                    <li><b>📑 탭별 설정 → 백그라운드 요청</b>: 기본은 모두 꺼짐이에요. 어느 확장의 요청인지는 구분하지 못해서, 켜면 번역·요약·이미지 프롬프트 등 모든 백그라운드 요청에 들어가요</li>
+                    <li><b>🎨 버튼·팝업 모양</b>: 팝업을 열어 둔 채로 움직이면 바로 보여요. 팝업 크기·위치는 폰과 PC를 따로 기억해요</li>
+                </ul>
 
                 <div class="dm-guide-title">꾹 누르기</div>
                 <ul>
@@ -49,58 +56,79 @@
             </div>
         </details>
 
-        <!-- ⚙️ 기본 설정 -->
-        <div class="dm-section">
-            <div class="dm-section-title">⚙️ 기본 설정</div>
+        <!-- 자주 쓰는 스위치 -->
+        <div class="dm-main-switches">
             <label class="checkbox_label" for="direction_manager_enabled">
                 <input type="checkbox" id="direction_manager_enabled" class="checkbox">
                 <span>🪄전개지시M 활성화</span>
             </label>
-            <label class="checkbox_label" for="direction_chat_oneshot" title="응답을 받으면 채팅 칸을 자동으로 비워요 (휴지통 버튼을 대신 눌러 줌). 지운 내용은 ←로 되살릴 수 있어요.">
+            <label class="checkbox_label" for="direction_chat_oneshot">
                 <input type="checkbox" id="direction_chat_oneshot" class="checkbox">
-                <span>🗨️ 채팅 칸 1회용 (응답 받으면 자동으로 비우기)</span>
+                <span>🗨️ 채팅 칸 1회용 <small>응답 받으면 비우기</small></span>
             </label>
-            <small class="dm-setting-hint">휴지통 버튼을 대신 눌러 줘요. 지운 내용은 팝업의 ←로 되살릴 수 있어요.</small>
             <label class="checkbox_label" for="direction_hide_send_input">
                 <input type="checkbox" id="direction_hide_send_input" class="checkbox">
-                <span>⌨️ 실리태번 기본 입력칸 숨기기</span>
+                <span>⌨️ 기본 입력칸 숨기기 <small>✨user 탭으로 쓰기</small></span>
             </label>
-            <small class="dm-setting-hint">켜면 하단 입력칸이 사라지고, 글은 팝업의 ✨user 탭(🗨️ 채팅 탭 꾹)에서 써서 원래 보내기 버튼으로 보내요. 확장이 꺼져 있거나, 채팅 탭을 숨겼거나, 열린 채팅방이 없으면 입력칸이 다시 보여요.</small>
+        </div>
 
-            <div class="dm-subtitle">보이는 탭</div>
-            <div class="dm-tab-visibility">
-                <label class="checkbox_label" for="direction_tab_visible_global"><input type="checkbox" id="direction_tab_visible_global" class="checkbox" data-tab="global"><span>📜 규칙</span></label>
-                <label class="checkbox_label" for="direction_tab_visible_au"><input type="checkbox" id="direction_tab_visible_au" class="checkbox" data-tab="au"><span>🌐 AU</span></label>
-                <label class="checkbox_label" for="direction_tab_visible_char"><input type="checkbox" id="direction_tab_visible_char" class="checkbox" data-tab="char"><span>🎭 캐릭터</span></label>
-                <label class="checkbox_label" for="direction_tab_visible_plot"><input type="checkbox" id="direction_tab_visible_plot" class="checkbox" data-tab="plot"><span>📖 줄거리</span></label>
-                <label class="checkbox_label" for="direction_tab_visible_chat"><input type="checkbox" id="direction_tab_visible_chat" class="checkbox" data-tab="chat"><span>🗨️ 채팅</span></label>
-            </div>
-            <small class="dm-setting-hint dm-setting-hint--flush">끈 탭은 팝업에서 사라지고 프롬프트에도 들어가지 않아요. 써 둔 내용은 지워지지 않아서, 다시 켜면 그대로 돌아와요.</small>
+        <!-- 📑 탭별 설정 -->
+        <details class="dm-data-details">
+            <summary>📑 탭별 설정</summary>
+            <table class="dm-tab-table">
+                <thead>
+                    <tr><td></td><th scope="col">보이기</th><th scope="col">월드인포<br>발동</th><th scope="col">백그라운드<br>요청</th></tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <th scope="row">📜 규칙</th>
+                        <td><label><input type="checkbox" id="direction_tab_visible_global" class="checkbox" data-tab="global" aria-label="규칙 탭 보이기"></label></td>
+                        <td><label data-tab="global"><input type="checkbox" id="direction_wi_scan_global" class="checkbox" data-wi-tab="global" aria-label="규칙 월드인포 발동"></label></td>
+                        <td><label data-tab="global"><input type="checkbox" id="direction_background_global" class="checkbox" data-bg-tab="global" aria-label="규칙 백그라운드 요청에도 넣기"></label></td>
+                    </tr>
+                    <tr>
+                        <th scope="row">🌐 AU</th>
+                        <td><label><input type="checkbox" id="direction_tab_visible_au" class="checkbox" data-tab="au" aria-label="AU 탭 보이기"></label></td>
+                        <td><label data-tab="au"><input type="checkbox" id="direction_wi_scan_au" class="checkbox" data-wi-tab="au" aria-label="AU 월드인포 발동"></label></td>
+                        <td><label data-tab="au"><input type="checkbox" id="direction_background_au" class="checkbox" data-bg-tab="au" aria-label="AU 백그라운드 요청에도 넣기"></label></td>
+                    </tr>
+                    <tr>
+                        <th scope="row">🎭 캐릭터</th>
+                        <td><label><input type="checkbox" id="direction_tab_visible_char" class="checkbox" data-tab="char" aria-label="캐릭터 탭 보이기"></label></td>
+                        <td><label data-tab="char"><input type="checkbox" id="direction_wi_scan_char" class="checkbox" data-wi-tab="char" aria-label="캐릭터 월드인포 발동"></label></td>
+                        <td><label data-tab="char"><input type="checkbox" id="direction_background_char" class="checkbox" data-bg-tab="char" aria-label="캐릭터 백그라운드 요청에도 넣기"></label></td>
+                    </tr>
+                    <tr>
+                        <th scope="row">📖 줄거리</th>
+                        <td><label><input type="checkbox" id="direction_tab_visible_plot" class="checkbox" data-tab="plot" aria-label="줄거리 탭 보이기"></label></td>
+                        <td><label data-tab="plot"><input type="checkbox" id="direction_wi_scan_plot" class="checkbox" data-wi-tab="plot" aria-label="줄거리 월드인포 발동"></label></td>
+                        <td><label data-tab="plot"><input type="checkbox" id="direction_background_plot" class="checkbox" data-bg-tab="plot" aria-label="줄거리 백그라운드 요청에도 넣기"></label></td>
+                    </tr>
+                    <tr>
+                        <th scope="row">🗨️ 채팅</th>
+                        <td><label><input type="checkbox" id="direction_tab_visible_chat" class="checkbox" data-tab="chat" aria-label="채팅 탭 보이기"></label></td>
+                        <td><label data-tab="chat"><input type="checkbox" id="direction_wi_scan_chat" class="checkbox" data-wi-tab="chat" aria-label="채팅 월드인포 발동"></label></td>
+                        <td><label data-tab="chat"><input type="checkbox" id="direction_background_chat" class="checkbox" data-bg-tab="chat" aria-label="채팅 백그라운드 요청에도 넣기"></label></td>
+                    </tr>
+                </tbody>
+            </table>
+            <ul class="dm-setting-notes">
+                <li><b>보이기</b>: 끄면 팝업과 프롬프트에서 빠져요. 내용은 남아 있어요.</li>
+                <li><b>월드인포 발동</b>: 탭에 쓴 키워드로 월드인포를 켜요.</li>
+                <li><b>백그라운드 요청</b>: 번역·요약 등 다른 확장의 AI 요청에도 넣어요.</li>
+            </ul>
+        </details>
 
-            <div class="dm-subtitle">월드인포 키워드 발동</div>
-            <div class="dm-tab-visibility dm-wi-scan">
-                <label class="checkbox_label" for="direction_wi_scan_global" data-tab="global"><input type="checkbox" id="direction_wi_scan_global" class="checkbox" data-wi-tab="global"><span>📜 규칙</span></label>
-                <label class="checkbox_label" for="direction_wi_scan_au" data-tab="au"><input type="checkbox" id="direction_wi_scan_au" class="checkbox" data-wi-tab="au"><span>🌐 AU</span></label>
-                <label class="checkbox_label" for="direction_wi_scan_char" data-tab="char"><input type="checkbox" id="direction_wi_scan_char" class="checkbox" data-wi-tab="char"><span>🎭 캐릭터</span></label>
-                <label class="checkbox_label" for="direction_wi_scan_plot" data-tab="plot"><input type="checkbox" id="direction_wi_scan_plot" class="checkbox" data-wi-tab="plot"><span>📖 줄거리</span></label>
-                <label class="checkbox_label" for="direction_wi_scan_chat" data-tab="chat"><input type="checkbox" id="direction_wi_scan_chat" class="checkbox" data-wi-tab="chat"><span>🗨️ 채팅</span></label>
-            </div>
-            <small class="dm-setting-hint dm-setting-hint--flush">체크한 탭에 쓴 내용 속 키워드로도 월드인포가 켜져요. 규칙·AU는 금지 단어 목록 같은 게 엉뚱한 항목을 켜지 않도록 기본으로 꺼 뒀어요.</small>
-
-            <div class="dm-subtitle">백그라운드 요청에도 넣기</div>
-            <div class="dm-tab-visibility dm-background">
-                <label class="checkbox_label" for="direction_background_global" data-tab="global"><input type="checkbox" id="direction_background_global" class="checkbox" data-bg-tab="global"><span>📜 규칙</span></label>
-                <label class="checkbox_label" for="direction_background_au" data-tab="au"><input type="checkbox" id="direction_background_au" class="checkbox" data-bg-tab="au"><span>🌐 AU</span></label>
-                <label class="checkbox_label" for="direction_background_char" data-tab="char"><input type="checkbox" id="direction_background_char" class="checkbox" data-bg-tab="char"><span>🎭 캐릭터</span></label>
-                <label class="checkbox_label" for="direction_background_plot" data-tab="plot"><input type="checkbox" id="direction_background_plot" class="checkbox" data-bg-tab="plot"><span>📖 줄거리</span></label>
-                <label class="checkbox_label" for="direction_background_chat" data-tab="chat"><input type="checkbox" id="direction_background_chat" class="checkbox" data-bg-tab="chat"><span>🗨️ 채팅</span></label>
-            </div>
-            <small class="dm-setting-hint dm-setting-hint--flush">번역·요약·이미지 프롬프트처럼 다른 확장이 뒤에서 AI를 부를 때도 체크한 탭의 내용을 넣어요. 어느 확장의 요청인지는 구분하지 못해서, 켜면 모든 백그라운드 요청에 들어가요.</small>
-
+        <!-- 🎨 버튼·팝업 모양 -->
+        <details class="dm-data-details">
+            <summary>🎨 버튼·팝업 모양</summary>
             <div class="dm-subtitle">버튼 아이콘</div>
             <div class="dm-icon-choices" id="direction_icon_choices"></div>
 
-            <div class="dm-subtitle">팝업 글씨</div>
+            <div class="dm-subtitle-row">
+                <span class="dm-subtitle">글씨</span>
+                <button id="direction_popup_text_reset" type="button" class="menu_button" title="글씨 크기·줄 간격을 기본값으로">기본값</button>
+            </div>
             <div class="dm-range-row">
                 <label for="direction_popup_font_scale">크기</label>
                 <input type="range" id="direction_popup_font_scale" min="70" max="160" step="5" value="100">
@@ -111,21 +139,17 @@
                 <input type="range" id="direction_popup_line_height" min="1" max="2.4" step="0.05" value="1.25">
                 <span class="dm-range-value" id="direction_popup_line_height_value">1.25</span>
             </div>
-            <div class="dm-range-row">
-                <small class="dm-setting-hint dm-setting-hint--flush flex1">팝업을 열어 둔 채로 움직이면 바로 보여요.</small>
-                <button id="direction_popup_text_reset" type="button" class="menu_button" title="글씨 크기·줄 간격을 기본값으로">기본값</button>
-            </div>
 
-            <div class="dm-subtitle">팝업 크기·위치</div>
-            <div class="dm-range-row">
-                <small class="dm-setting-hint dm-setting-hint--flush flex1">팝업 왼쪽 위 모서리를 끌면 크기가, PC에서는 팝업 맨 윗줄 빈 곳을 끌면 위치가 바뀌어요. 폰과 PC는 따로 기억해요.</small>
+            <div class="dm-subtitle-row">
+                <span class="dm-subtitle">팝업 크기·위치</span>
                 <button id="direction_popup_layout_reset" type="button" class="menu_button" title="팝업 크기·위치를 기본값으로 (폰·PC 모두)">기본값</button>
             </div>
-        </div>
+            <small class="dm-setting-hint dm-setting-hint--flush">팝업 왼쪽 위 모서리를 끌면 크기가 바뀌어요. PC는 맨 윗줄을 끌어 옮길 수도 있어요.</small>
+        </details>
 
-        <!-- ✏️ 프롬프트 -->
-        <div class="dm-section">
-            <div class="dm-section-title">✏️ 탭별 프롬프트</div>
+        <!-- ✏️ 프롬프트 · Depth -->
+        <details class="dm-data-details" id="direction_prompt_section">
+            <summary>✏️ 프롬프트 · 삽입 위치(Depth)</summary>
             <small class="dm-setting-hint dm-setting-hint--flush">탭 내용이 <code>{{direction}}</code> 자리에 들어가요. 고친 뒤 저장을 눌러야 반영돼요.</small>
             <div class="dm-prompt-tabs">
                 <button type="button" class="menu_button dm-prompt-tab-btn" data-scope="global" data-tab="global">규칙</button>
@@ -146,12 +170,10 @@
                     <span>저장</span>
                 </button>
             </div>
-        </div>
 
-        <!-- 📐 Depth -->
-        <details class="dm-data-details dm-depth-details">
-            <summary>📐 삽입 위치 (Depth)</summary>
-            <small class="dm-setting-hint dm-setting-hint--flush">숫자가 작을수록 최신 메시지에 가깝게 들어가 더 강하게 작용해요. 0 = 맨 끝.</small>
+            <div class="dm-subtitle">삽입 위치(Depth)</div>
+            <small class="dm-setting-hint dm-setting-hint--flush">작을수록 최신 메시지에 가까워 더 강하게 작용해요. 0 = 맨 끝.</small>
+            <div class="dm-depth-grid">
             <div class="flex-container flexnowrap dm-data-row" data-tab="global">
                 <label for="direction_prompt_depth_global" class="flex1">규칙</label>
                 <input id="direction_prompt_depth_global" class="text_pole widthUnset" type="number" min="0" max="100" value="0" title="0: Chat History 끝에 삽입, >0: 끝에서부터 N번째 위치에 삽입">
@@ -175,6 +197,7 @@
             <div class="flex-container flexnowrap dm-data-row" data-tab="chat">
                 <label for="direction_prompt_depth_chat" class="flex1">채팅</label>
                 <input id="direction_prompt_depth_chat" class="text_pole widthUnset" type="number" min="0" max="100" value="1" title="0: Chat History 끝에 삽입, >0: 끝에서부터 N번째 위치에 삽입">
+            </div>
             </div>
         </details>
 
