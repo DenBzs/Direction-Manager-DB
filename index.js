@@ -2243,12 +2243,29 @@ function setUserSendMode(value) {
     saveAll();
 }
 
-// ── 실리태번 기본 입력칸 숨기기 (설정, 기본 꺼짐) ──
-// 꺼짐: 예전과 같다. user 탭에 쓰는 글이 채팅 입력칸(#send_textarea)에 그대로 들어간다.
-// 켜짐: 확장이 입력칸을 숨기고, user 탭 글은 확장 안에 들고 있다가 보내기 버튼을 누르는 순간에만 입력칸으로 옮긴다.
-//       (숨긴 입력칸에 글이 들어가면 내용만큼 키가 커져서 하단바가 같이 늘어나기 때문)
-// 새로고침해도 남도록 쓰던 글은 이 기기에도 남겨 둔다
-let userDraft = readStored(USER_DRAFT_KEY) || "";
+// 숨김 모드의 초안은 캐릭터·그룹과 채팅 이름을 조합한 키로 구분한다.
+let pendingDraft = null;
+let draftKey = null;
+let userDraft = "";
+
+function syncDraftKey() {
+    const chat = getCurrentChatKey();
+    const key = chat ? USER_DRAFT_KEY + ":" + chat : null;
+    if (key === draftKey) return;
+    if (pendingDraft && getSendInput() === pendingDraft) {
+        $("#send_textarea").val("").trigger("input");
+    }
+    pendingDraft = null;
+    draftKey = key;
+    const saved = key && readStored(key);
+    userDraft = typeof saved === "string" ? saved : "";
+}
+
+function saveDraft(value) {
+    pendingDraft = null;
+    userDraft = value;
+    if (draftKey) writeStored(draftKey, value);
+}
 
 // ✨user 탭을 쓸 수 없는 상태(확장 꺼짐, 채팅 탭 숨김, 열린 채팅 없음)에서는 글 쓸 곳이 없어지므로 숨기지 않는다
 function isSendInputHidden() {
@@ -2257,17 +2274,16 @@ function isSendInputHidden() {
 }
 
 function applySendInputVisibility() {
+    syncDraftKey();
     const hidden = isSendInputHidden();
     document.body.classList.toggle("dm-hide-send-input", hidden);
 
-    // 입력칸이 다시 보이면 확장이 들고 있던 글을 돌려준다
-    if (!hidden && userDraft) {
-        if (!getSendInput()) $("#send_textarea").val(userDraft);
-        userDraft = "";
+    if (!hidden && userDraft && !getSendInput()) {
+        $("#send_textarea").val(userDraft).trigger("input");
+        saveDraft("");
+    } else if (hidden && userSendMode && !userDraft && getSendInput()) {
+        setUserDraft(getSendInput());
     }
-
-    // 숨길 때 입력칸에 남은 글은 ✨user 탭으로 가져온다
-    if (hidden && userSendMode && !userDraft && getSendInput()) setUserDraft(getSendInput());
 }
 
 function getSendInput() {
@@ -2276,6 +2292,7 @@ function getSendInput() {
 
 // 입력칸 숨김 모드에서는 확장이 들고 있는 글, 아니면 입력칸 그 자체
 function getUserDraft() {
+    syncDraftKey();
     return isSendInputHidden() ? (userDraft || getSendInput()) : getSendInput();
 }
 
@@ -2287,8 +2304,8 @@ function setUserDraft(value) {
         return;
     }
 
-    userDraft = value;
-    writeStored(USER_DRAFT_KEY, value);
+    syncDraftKey();
+    saveDraft(value);
 
     // 입력칸에 남아 있던 글은 user 탭으로 넘어왔으니 비우고, 높이도 원래대로 돌려놓는다
     if (getSendInput()) $("#send_textarea").val("").trigger("input");
@@ -2297,15 +2314,16 @@ function setUserDraft(value) {
 // 보내기 버튼을 누르는 순간(실리태번이 입력칸을 읽기 직전, 캡처 단계)에 user 탭 글을 입력칸으로 옮긴다.
 // input 이벤트는 보내지 않는다: 입력칸 높이가 바뀌지 않게. 실리태번은 보내고 나서 입력칸을 비운다.
 function handleSendButtonCapture(e) {
-    if (!e.isTrusted || !userSendMode || !isSendInputHidden() || !userDraft.trim()) return;
+    if (!e.isTrusted || !userSendMode || !isSendInputHidden()) return;
     if (!(e.target instanceof Element) || !e.target.closest("#send_but")) return;
 
+    syncDraftKey();
+    if (!userDraft.trim()) return;
     const sendTextarea = document.getElementById("send_textarea");
     if (!sendTextarea || sendTextarea.value.trim()) return;
 
+    pendingDraft = userDraft;
     sendTextarea.value = userDraft;
-    userDraft = "";
-    writeStored(USER_DRAFT_KEY, null);
 }
 
 document.addEventListener("click", handleSendButtonCapture, true);
@@ -2375,8 +2393,8 @@ function switchToTab(nextTab) {
 
 // user 메시지가 실제로 전송되면 팝업을 닫는다 (입력칸 내용은 SillyTavern이 비운다)
 function handleMessageSent() {
-    writeStored(USER_DRAFT_KEY, userDraft);
-
+    syncDraftKey();
+    if (pendingDraft && pendingDraft === userDraft) saveDraft("");
     if (!isUserView() || !compactUIPopup) return;
 
     closeCompactUIPopup();
@@ -2625,89 +2643,33 @@ function setupCompactUIEventListeners() {
         switchToTab(String($(this).data("tab")));
     });
 
-    // 채팅탭: 짧게 누르면 채팅 탭으로, 꾹 누르면 user 전송 모드로 (이미 모드 안이면 원래대로)
-    (function bindChatTabLongPress() {
-        const chatTabSelector = '.dm-compact--scope-btn[data-tab="chat"]';
-        let pressTimer = null;
-
-        const cancelPress = () => {
-            clearTimeout(pressTimer);
-            pressTimer = null;
+    function bindLongPress(selector, onHold, onTap) {
+        let timer = null;
+        const cancel = () => {
+            clearTimeout(timer);
+            timer = null;
         };
-
-        const pressStart = (el) => {
-            if ($(el).prop("disabled")) return;
-
-            cancelPress();
-            pressTimer = setTimeout(() => {
-                pressTimer = null;
-
-                toggleUserSendMode();
+        compactUIPopup.on("touchstart mousedown", selector, function (e) {
+            e.preventDefault();
+            cancel();
+            if (this.disabled) return;
+            timer = setTimeout(() => {
+                timer = null;
+                onHold();
             }, USER_SEND_LONG_PRESS_MS);
-        };
-
-        // 타이머가 남아 있으면 꾹 누르기 전에 뗀 것 = 짧은 탭
-        const pressEnd = () => {
-            if (pressTimer === null) return;
-
-            cancelPress();
-            switchToTab("chat");
-        };
-
-        // 터치: 키보드가 닫히지 않게 touchstart/touchend에서 기본 동작을 막는다 (텍스트 선택·메뉴도 같이 막힘)
-        compactUIPopup.on("touchstart", chatTabSelector, function (e) {
-            e.preventDefault();
-            pressStart(this);
         });
-        compactUIPopup.on("touchend", chatTabSelector, function (e) {
+        compactUIPopup.on("touchend mouseup", selector, (e) => {
             e.preventDefault();
-            pressEnd();
+            if (timer === null) return;
+            cancel();
+            onTap?.();
         });
-        compactUIPopup.on("touchcancel", chatTabSelector, cancelPress);
+        compactUIPopup.on("touchcancel mouseleave", selector, cancel);
+        compactUIPopup.on("contextmenu", selector, (e) => e.preventDefault());
+    }
 
-        // 마우스
-        compactUIPopup.on("mousedown", chatTabSelector, function (e) {
-            e.preventDefault();
-            pressStart(this);
-        });
-        compactUIPopup.on("mouseup", chatTabSelector, pressEnd);
-        compactUIPopup.on("mouseleave", chatTabSelector, cancelPress);
-        compactUIPopup.on("contextmenu", chatTabSelector, (e) => e.preventDefault());
-    })();
-
-    // 제목 꾹 누르기: 지금 들어갈 프롬프트 미리보기 (섹션별 토큰 수 포함)
-    (function bindTitleLongPress() {
-        const titleSelector = ".dm-compact--title";
-        let pressTimer = null;
-
-        const cancelPress = () => {
-            clearTimeout(pressTimer);
-            pressTimer = null;
-        };
-
-        const pressStart = () => {
-            cancelPress();
-            pressTimer = setTimeout(() => {
-                pressTimer = null;
-                showPromptPreview();
-            }, USER_SEND_LONG_PRESS_MS);
-        };
-
-        compactUIPopup.on("touchstart", titleSelector, (e) => {
-            e.preventDefault();
-            pressStart();
-        });
-        compactUIPopup.on("touchend touchcancel", titleSelector, (e) => {
-            e.preventDefault();
-            cancelPress();
-        });
-        compactUIPopup.on("mousedown", titleSelector, (e) => {
-            e.preventDefault();
-            pressStart();
-        });
-        compactUIPopup.on("mouseup mouseleave", titleSelector, cancelPress);
-        compactUIPopup.on("contextmenu", titleSelector, (e) => e.preventDefault());
-    })();
+    bindLongPress('.dm-compact--scope-btn[data-tab="chat"]', toggleUserSendMode, () => switchToTab("chat"));
+    bindLongPress(".dm-compact--title", showPromptPreview);
 
     bindTapAction(".dm-compact--history-prev", () => navigateHistory(-1));
     bindTapAction(".dm-compact--history-next", () => navigateHistory(1));
@@ -3183,6 +3145,7 @@ function updateExtensionMenuUI() {
 
     $("#direction_manager_enabled").prop("checked", settings.extensionEnabled);
     $("#direction_chat_oneshot").prop("checked", settings.chatOneShot);
+    $("#direction_restore_legacy").prop("hidden", !readStored(USER_DRAFT_KEY));
     $("#direction_hide_send_input").prop("checked", settings.hideSendInput);
     renderIconChoices();
     TAB_ORDER.forEach((tab) => {
@@ -3465,6 +3428,21 @@ function setupExtensionMenuEventHandlers() {
         saveAll();
     });
 
+    $("#direction_restore_legacy").on("click", function () {
+        const legacy = readStored(USER_DRAFT_KEY);
+        if (!legacy || typeof legacy !== "string") return;
+        if (!isSendInputHidden() || getUserDraft() || getSendInput()) {
+            toastr.info("원하는 채팅에서 기본 입력칸 숨기기를 켜고 빈 user 칸에 불러와 주세요.");
+            return;
+        }
+        setUserDraft(legacy);
+        if (readStored(draftKey) === legacy) {
+            writeStored(USER_DRAFT_KEY, null);
+            this.hidden = true;
+        }
+        refreshPopupIfOpened();
+    });
+
     $("#direction_hide_send_input").on("change", function () {
         const on = $(this).is(":checked");
 
@@ -3606,7 +3584,6 @@ function buildInjections() {
 
         injections.push({
             scope,
-            rawContent,
             depth: getScopeDepth(scope),
             content: processedPrompt,
         });
@@ -3748,10 +3725,8 @@ function handleGenerationEnded() {
     consumeOneShot("생성 끝남", true);
 }
 
-// ── 백그라운드 요청 (번역·요약 등 다른 확장이 뒤에서 AI를 부르는 것) ──
-// 프롬프트를 끼우는 시점에는 어떤 요청인지 알 수 없다. 전송 직전 이벤트에는 종류(type)가 있고 백그라운드 요청은 모두 "quiet"이므로,
-// 거기서 설정에서 켜지 않은 탭을 도로 뺀다.
-let injectedScopes = new Map();
+// 내용이 같은 다른 확장의 메시지는 건드리지 않는다.
+const injectedScopes = new WeakMap();
 
 function isBackgroundTab(tab) {
     return getSettings().backgroundTabs?.[tab] === true;
@@ -3760,7 +3735,7 @@ function isBackgroundTab(tab) {
 function handleRequestReady(data) {
     if (!Array.isArray(data?.messages)) return;
 
-    const scopeOf = (message) => (message?.role === "system" ? injectedScopes.get(message.content) : undefined);
+    const scopeOf = (message) => (message?.role === "system" ? injectedScopes.get(message) : undefined);
 
     if (data.type === "quiet") {
         data.messages = data.messages.filter((message) => {
@@ -3790,14 +3765,6 @@ function injectDirectionPrompt(eventData) {
 
     const injections = buildInjections();
 
-    if (injections.length === 0) {
-        return;
-    }
-
-    if (!eventData.dryRun) {
-        injectedScopes = new Map(injections.map((item) => [item.content, item.scope]));
-    }
-
     // 깊은 것(앞쪽)부터 삽입하고, 이미 끼운 개수만큼 인덱스를 보정한다
     const originalLength = messages.length;
     let inserted = 0;
@@ -3805,11 +3772,13 @@ function injectDirectionPrompt(eventData) {
     injections
         .slice()
         .sort((a, b) => b.depth - a.depth)
-        .forEach(({ depth, content }) => {
+        .forEach(({ depth, content, scope }) => {
             let index = Math.max(originalLength - depth, 0) + inserted;
             // 도구 호출과 그 결과는 붙어 있어야 하므로, 사이에 걸리면 도구 호출 앞으로 옮긴다
             while (index > 0 && messages[index]?.role === "tool") index -= 1;
-            messages.splice(index, 0, { role: "system", content });
+            const message = { role: "system", content };
+            if (!eventData.dryRun) injectedScopes.set(message, scope);
+            messages.splice(index, 0, message);
             inserted += 1;
         });
 }

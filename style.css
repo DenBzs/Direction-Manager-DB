@@ -3,13 +3,16 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 0.25em;
-    font-size: var(--mainFontSize, 1rem);
+    width: var(--bottomFormBlockSize, 1.25em);
+    height: var(--bottomFormBlockSize, 1.25em);
+    font-size: var(--bottomFormIconSize, inherit);
+    padding: 0;
+    margin: 0;
     cursor: pointer;
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
-    opacity: 0.65;
+    opacity: 0.7;
     transition: opacity 200ms;
 }
 
@@ -1029,6 +1032,8 @@
 
 /* ── 버튼 아이콘 ── */
 .dm-compact--icon {
+    display: inline-flex;
+    align-items: center;
     transition: color 300ms ease;
 }
 
@@ -1135,4 +1140,13 @@ body.dm-hide-send-input #nonQRFormItems #send_textarea {
     padding: 0 !important;
     margin: 0 !important;
     border: none !important;
+}
+
+.dm-compact--button .dm-icon-svg svg {
+    width: 1em;
+    height: 1em;
+}
+
+#direction_restore_legacy[hidden] {
+    display: none;
 }
