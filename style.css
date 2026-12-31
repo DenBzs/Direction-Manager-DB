@@ -490,22 +490,43 @@
     }
 }
 
-.dm-compact--textarea::-webkit-scrollbar {
-    width: 8px;
+html:root body :is(.dm-compact--popup, #send_form) textarea.dm-compact--textarea {
+    --dm-scroll-thumb: var(--SmartThemeBorderColor, rgba(128, 128, 128, 0.45));
+    scrollbar-width: thin !important;
+    scrollbar-color: var(--dm-scroll-thumb) transparent !important;
 }
 
-.dm-compact--textarea::-webkit-scrollbar-track {
-    background: var(--black30a);
-    border-radius: 4px;
+@supports (color: color-mix(in srgb, currentColor 32%, transparent)) {
+    html:root body :is(.dm-compact--popup, #send_form) textarea.dm-compact--textarea {
+        --dm-scroll-thumb: color-mix(in srgb, currentColor 32%, transparent);
+    }
 }
 
-.dm-compact--textarea::-webkit-scrollbar-thumb {
-    background: var(--SmartThemeBorderColor);
-    border-radius: 4px;
+/* WebKit 스크롤바를 지원하면 테마의 thin 대신 4px 규칙을 사용한다. */
+@supports selector(::-webkit-scrollbar) {
+    html:root body :is(.dm-compact--popup, #send_form) textarea.dm-compact--textarea {
+        scrollbar-width: auto !important;
+        scrollbar-color: auto !important;
+    }
 }
 
-.dm-compact--textarea::-webkit-scrollbar-thumb:hover {
-    background: var(--SmartThemeQuoteColor);
+html:root body :is(.dm-compact--popup, #send_form) textarea.dm-compact--textarea::-webkit-scrollbar {
+    width: 4px !important;
+    background: transparent !important;
+}
+
+html:root body :is(.dm-compact--popup, #send_form) textarea.dm-compact--textarea::-webkit-scrollbar-track,
+html:root body :is(.dm-compact--popup, #send_form) textarea.dm-compact--textarea::-webkit-scrollbar-thumb {
+    background: transparent !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    outline: 0 !important;
+    transition: none !important;
+}
+
+html:root body :is(.dm-compact--popup, #send_form) textarea.dm-compact--textarea::-webkit-scrollbar-thumb {
+    background: var(--dm-scroll-thumb) !important;
+    border-radius: 4px !important;
 }
 
 .dm-compact--preset-row .dm-compact--preset-btn {
