@@ -9,7 +9,7 @@
         <details class="dm-data-details dm-guide">
             <summary>📖 사용법</summary>
             <div class="dm-guide-body">
-                <p>입력창 옆 버튼(아이콘은 아래 🎨 버튼·팝업 모양에서 바꿀 수 있어요)을 누르면 팝업이 열려요. 켜져 있고 내용이 있는 탭이 하나라도 있으면(= 프롬프트에 무언가 들어가는 중) 버튼이 테마 강조색으로 바뀌어요.</p>
+                <p>입력창 옆 버튼(아이콘은 아래 🎨 버튼·팝업 모양에서 바꿀 수 있어요)을 누르면 팝업이 열려요. 켜져 있고 내용이 있는 탭이 하나라도 있으면(= 프롬프트에 무언가 들어가는 중) 버튼이 테마 강조색이나 직접 고른 색으로 바뀌어요.</p>
 
                 <div class="dm-guide-title">탭마다 쓰는 곳</div>
                 <ul>
@@ -124,6 +124,13 @@
             <summary>🎨 버튼·팝업 모양</summary>
             <div class="dm-subtitle">버튼 아이콘</div>
             <div class="dm-icon-choices" id="direction_icon_choices"></div>
+
+            <div class="dm-subtitle">전개지시 적용 중 아이콘 색상</div>
+            <div class="dm-active-options">
+                <label><input type="radio" name="dm_active_mode" id="direction_active_theme"> 테마 강조색</label>
+                <label><input type="radio" name="dm_active_mode" id="direction_active_custom"> 직접 지정</label>
+                <input type="color" id="direction_active_color" aria-label="적용 중 아이콘 색상 선택">
+            </div>
 
             <div class="dm-subtitle-row">
                 <span class="dm-subtitle">글씨</span>

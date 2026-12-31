@@ -246,6 +246,7 @@ const defaultSettings = {
     hideSendInput: false,
     visibleTabs: { global: true, au: true, char: true, plot: true, chat: true },
     buttonIcon: DEFAULT_BUTTON_ICON,
+    activeIconColor: "",
     wiScanTabs: { global: false, au: false, char: true, plot: true, chat: true },
     backgroundTabs: { global: false, au: false, char: false, plot: false, chat: false },
     popupFontScale: 100,
@@ -3083,13 +3084,14 @@ function addCompactUIButton() {
     }
 
     const buttonHtml = `
-        <div class="dm-compact--button menu_button" title="🪄전개지시M 빠른 편집">
+        <div class="dm-compact--button interactable" title="🪄전개지시M 빠른 편집">
             <span class="dm-compact--icon">${getButtonIcon(getSettings().buttonIcon).html}</span>
         </div>
     `;
 
     compactUIButton = $(buttonHtml);
     $(ta).after(compactUIButton);
+    syncActiveIconColor();
 
     const settings = getSettings();
 
@@ -3166,7 +3168,17 @@ function applyButtonIcon() {
     compactUIButton.find(".dm-compact--icon").html(getButtonIcon(getSettings().buttonIcon).html);
 }
 
+function syncActiveIconColor() {
+    const saved = getSettings().activeIconColor;
+    const color = /^#[0-9a-f]{6}$/i.test(saved) ? saved : "";
+    compactUIButton?.[0].style.setProperty("--dm-active-color", color);
+    $("#direction_active_color").val(color || "#bb8855");
+    $("#direction_active_theme").prop("checked", !color);
+    $("#direction_active_custom").prop("checked", Boolean(color));
+}
+
 function updateExtensionMenuUI() {
+    syncActiveIconColor();
     const settings = getSettings();
 
     $("#direction_manager_enabled").prop("checked", settings.extensionEnabled);
@@ -3418,6 +3430,12 @@ function setupExtensionMenuEventHandlers() {
         applyButtonIcon();
         renderIconChoices();
         saveAll();
+    });
+
+    $("#direction_active_color, input[name='dm_active_mode']").on("input", function () {
+        getSettings().activeIconColor = this.id === "direction_active_theme" ? "" : $("#direction_active_color").val();
+        syncActiveIconColor();
+        saveSettingsDebounced();
     });
 
     $("#direction_popup_font_scale").on("input", function () {
