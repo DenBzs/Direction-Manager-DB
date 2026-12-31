@@ -247,6 +247,7 @@ const defaultSettings = {
     visibleTabs: { global: true, au: true, char: true, plot: true, chat: true },
     buttonIcon: DEFAULT_BUTTON_ICON,
     activeIconColor: "",
+    lastCustomIconColor: "#bb8855",
     wiScanTabs: { global: false, au: false, char: true, plot: true, chat: true },
     backgroundTabs: { global: false, au: false, char: false, plot: false, chat: false },
     popupFontScale: 100,
@@ -2278,8 +2279,8 @@ function applySendInputVisibility() {
     const hidden = isSendInputHidden();
     document.body.classList.toggle("dm-hide-send-input", hidden);
 
-    if (!hidden && userDraft && !getSendInput()) {
-        $("#send_textarea").val(userDraft).trigger("input");
+    if (!hidden && userDraft && (!getSendInput() || getSendInput() === pendingDraft)) {
+        if (!getSendInput()) $("#send_textarea").val(userDraft).trigger("input");
         saveDraft("");
     } else if (hidden && userSendMode && !userDraft && getSendInput()) {
         setUserDraft(getSendInput());
@@ -2392,9 +2393,14 @@ function switchToTab(nextTab) {
 }
 
 // user 메시지가 실제로 전송되면 팝업을 닫는다 (입력칸 내용은 SillyTavern이 비운다)
-function handleMessageSent() {
+function handleMessageSent(messageId) {
     syncDraftKey();
-    if (pendingDraft && pendingDraft === userDraft) saveDraft("");
+    if (pendingDraft) {
+        const sent = getContext()?.chat?.[messageId];
+        if (sent?.is_user && sent.mes?.trim() === pendingDraft.trim()) {
+            saveDraft("");
+        }
+    }
     if (!isUserView() || !compactUIPopup) return;
 
     closeCompactUIPopup();
@@ -3131,10 +3137,10 @@ function applyButtonIcon() {
 }
 
 function syncActiveIconColor() {
-    const saved = getSettings().activeIconColor;
+    const { activeIconColor: saved, lastCustomIconColor } = getSettings();
     const color = /^#[0-9a-f]{6}$/i.test(saved) ? saved : "";
     compactUIButton?.[0].style.setProperty("--dm-active-color", color);
-    $("#direction_active_color").val(color || "#bb8855");
+    $("#direction_active_color").val(color || lastCustomIconColor || "#bb8855");
     $("#direction_active_theme").prop("checked", !color);
     $("#direction_active_custom").prop("checked", Boolean(color));
 }
@@ -3396,7 +3402,9 @@ function setupExtensionMenuEventHandlers() {
     });
 
     $("#direction_active_color, input[name='dm_active_mode']").on("input", function () {
-        getSettings().activeIconColor = this.id === "direction_active_theme" ? "" : $("#direction_active_color").val();
+        const settings = getSettings();
+        settings.lastCustomIconColor = $("#direction_active_color").val();
+        settings.activeIconColor = this.id === "direction_active_theme" ? "" : settings.lastCustomIconColor;
         syncActiveIconColor();
         saveSettingsDebounced();
     });
